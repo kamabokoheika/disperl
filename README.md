@@ -11,7 +11,7 @@
 >
 > - 開発の方針決定・動作確認は人間のオーナーが行っていますが、
 >   コードを書いているのは AI です。ドキュメント（`docs/` 以下）も AI 生成です
-> - ネットワーク不要のテスト（49 ファイル / 481 件）を用意していますが、**無保証**です。
+> - ネットワーク不要のテスト（57 ファイル / 666 件）を用意していますが、**無保証**です。
 >   本番運用の前にご自身の環境で確認してください
 > - ライセンス: [MIT](LICENSE)
 > - Issue / PR は歓迎しますが、対応も AI が行うことがあります
@@ -85,6 +85,11 @@ Perl 製の Discord Bot 向けライブラリです。REST API と Gateway（Web
 - Gateway タイマー（`every` / `after`）で定期処理を run ループに直結
 - コマンド定義ビルダー（`command` / `option`）と差分同期（`sync_commands`）
 - OAuth2 認可コードフロー（PKCE 対応。`Disperl::OAuth2`）でトークン取得・更新・失効
+- 音声接続（`Disperl::Voice`）: voice gateway v8 で VC に参加して RTP 送信。
+  E2EE（DAVE / MLS 1.0）は依存ゼロの純 Perl 実装を同梱
+  （2026-03 以降、通常の VC も E2EE が強制されるため実質必須）
+- 音源（`Disperl::Voice::Player`）: Ogg Opus（48kHz・20ms）は ffmpeg 不要の
+  パススルー再生。それ以外のフォーマットは ffmpeg でリエンコード（音量変更可）
 
 ## 必要環境
 
@@ -95,6 +100,9 @@ Perl 製の Discord Bot 向けライブラリです。REST API と Gateway（Web
   （Strawberry Perl に同梱。HTTPS を使う時点で実質必須）
 - `Disperl::HttpInteractions` の署名検証は `Crypt::PK::Ed25519`（CryptX）を使用
   （内蔵 HTTP サーバー部分は core のみ。`verifier` で検証処理を差し替え可）
+- `Disperl::Voice` は追加依存なし（XChaCha20-Poly1305 / MLS 1.0 / P-256 /
+  AES-128-GCM はすべて同梱の純 Perl 実装）。mp3 などの非 Opus 音源を
+  再生するときだけ外部ツールの `ffmpeg` が必要（Ogg Opus 音源なら不要）
 - テストは `Test::More`（core）のみ
   （Ed25519 のテストは `Crypt::PK::Ed25519` が無い環境ではスキップ）
 
@@ -226,6 +234,7 @@ if ($message) {
 | [Webhook Events](docs/event-webhooks.md) | イベントの HTTP 受信（インストール・Entitlement・Social SDK 系） |
 | [小ネタ](docs/fun.md) | おみくじ・8ball・好感度診断（`Disperl::Fun`） |
 | [Gateway](docs/gateway.md) | 接続・イベント・Intent・プレゼンス・再接続 |
+| [音声（Voice）](docs/voice.md) | 音声接続・RTP 送信・E2EE（DAVE）・Ogg / Player 音源 |
 | [コンポーネント](docs/components.md) | ボタン・セレクト・モーダルの組み立て |
 | [設定](docs/config.md) | `.env` の書式と優先順位 |
 | [CLI](docs/cli.md) | `test.pl` の全コマンド |
@@ -463,6 +472,35 @@ $gw->run;
 
 詳しくは [コマンド定義](docs/commands.md) と [インタラクションルーター](docs/router.md) を参照してください。
 
+### 音声（VC 再生）
+
+```perl
+use Disperl::Voice;
+use Disperl::Voice::Dave;
+use Disperl::Voice::Player;
+
+# Gateway op 4 で VC 参加すると VOICE_STATE_UPDATE / VOICE_SERVER_UPDATE が届く。
+# 2026-03 以降、通常の VC も E2EE 強制のため dave は実質必須
+my $dave = Disperl::Voice::Dave->new(user_id => $bot_user_id);
+my $voice = Disperl::Voice->new(
+    token      => $server_update->{token},
+    endpoint   => $server_update->{endpoint},
+    server_id  => $guild_id,
+    user_id    => $bot_user_id,
+    session_id => $voice_state->{session_id},
+    dave       => $dave,
+);
+$voice->connect;
+
+my $player = Disperl::Voice::Player->new(url => 'song.opus.ogg');    # Ogg Opus は ffmpeg 不要
+$player->start;
+$voice->play($player);
+
+# select ループで $voice->idle_timeout / $voice->pump を回す
+```
+
+VC 参加の op 4 送信・再接続・負荷の目安など、完全な流れは [音声（Voice）](docs/voice.md) を参照してください。
+
 ## CLI
 
 `test.pl` はそのまま使える確認用 CLI です。
@@ -563,6 +601,9 @@ Intent の一覧は [Gateway](docs/gateway.md#intent) にあります。
 - DM・ギルド情報の取得・招待・Webhook 実行（ファイル添付可）
 - Webhook の管理と送信済みメッセージの取得・編集・削除
 - Gateway: Identify / Resume / Heartbeat / 再接続 / プレゼンス / 型付きコールバック / member chunking / シャーディング / capabilities
+- 音声: voice gateway v8 での VC 参加・RTP 送信（48kHz / 20ms Opus）・再生制御
+  （play / pause / resume / stop）・E2EE（DAVE / MLS 1.0 ciphersuite 2、依存ゼロの純 Perl）・
+  音源（Ogg Opus パススルー / ffmpeg リエンコード・`Disperl::Voice::Player`）
 - インタラクション: ボタン・セレクト・モーダル・オートコンプリート・フォローアップ
 - HTTP インタラクション: Interactions Endpoint URL での受信（Ed25519 署名検証・PING 応答・`Disperl::HttpInteractions`。
   検証は `Crypt::PK::Ed25519`（CryptX）、HTTP サーバー部分は core のみ）
@@ -573,6 +614,5 @@ Intent の一覧は [Gateway](docs/gateway.md#intent) にあります。
 
 ### 未対応
 
-- 音声（Voice）接続
 - ギルドの作成 / 削除（ユーザーアカウントの操作）
 - ユーザーアプリ / 埋め込みアプリ

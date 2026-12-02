@@ -2,7 +2,7 @@
 
 リリースごとの変更点です（追加 / 変更 / 修正 / 削除）。
 
-## 未リリース（feature/voice）
+## 未リリース
 
 ### 追加
 
@@ -27,6 +27,14 @@
     ULEB128 の nonce・世代ラチェット）
 - テスト: `t/50_ogg`, `t/51_crypto`, `t/52_dave_crypto`, `t/53_dave_session`, `t/54_voice`, `t/55_player`（ネットワーク不要、147 件）
 - ドキュメント: `docs/voice.md`
+
+### 修正
+
+- 乱数源から `Crypt::URandom` を除去: Strawberry Perl 5.42 の Windows では
+  `Win32::API` のプロトタイプ不一致（PVOID / ULONG）で CryptGenRandom 呼び出しが
+  プロセスごとセグフォするため（`eval` では拾えないハードクラッシュ）。
+  `/dev/urandom` → CryptX 同梱の `Crypt::PRNG` → SHA フォールバックの順に変更
+  （`Disperl::WebSocket` / `Disperl::Voice::Dave::Util` / `Disperl::OAuth2`）
 
 ## 0.1.0 - 2026-11-22
 

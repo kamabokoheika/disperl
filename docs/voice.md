@@ -53,6 +53,11 @@ $voice->pump;                          # 受信 / heartbeat / フレーム送信
 
 - identify の `max_dave_protocol_version` は `dave` を渡したとき 1、それ以外 0
 - `select_protocol` はセッションにつき 1 回（再送すると 4006 で切れる）
+- voice WS が **close 4017（E2EE/DAVE protocol required）** で切れるときは
+  `dave` を渡し忘れています。2026-03 以降、通常の VC も E2EE が強制されます
+- `4006`（Session is no longer valid）は token / session_id が古いときに出ます。
+  `VOICE_SERVER_UPDATE` は参加直後に差し替わることがあるので、最新のものを
+  使ってください
 - 断線時は呼び出し側で VC 再参加（gateway の op 4）して `VOICE_SERVER_UPDATE` を
   再取得し、同じ `Disperl::Voice` オブジェクトで `connect` し直す
 

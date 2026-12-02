@@ -23,6 +23,7 @@ my $result = $client->method_name($id, %opts);
 - [インタラクション・コマンド](#インタラクションコマンド)
 - [Webhook](#webhook)
 - [Gateway](#gateway)
+- [音声（Voice）](#音声voice)
 - [課金・OAuth2・その他](#課金oauth2その他)
 - [レシピ](#レシピ)
 - [関連ページ](#関連ページ)
@@ -202,6 +203,16 @@ my $result = $client->method_name($id, %opts);
 | チャンネル情報を要求する | `$gw->request_channel_info` | [Gateway](gateway.md) |
 | シャードに分ける | `shard => [ $id, $count ]` | [Gateway](gateway.md#シャーディング) |
 | 再接続を調整する | `reconnect` / `max_reconnects` / `error_backoff` | [Gateway](gateway.md#再接続) |
+
+## 音声（Voice）
+
+| やりたいこと | 使うもの | 詳細 |
+|---|---|---|
+| VC に参加して音を流す | `Disperl::Voice` + `Disperl::Voice::Dave` | [音声（Voice）](voice.md) |
+| 音源を用意する（ffmpeg 不要にする） | Ogg Opus（48kHz・20ms）+ `Disperl::Voice::Player` | [音声（Voice）](voice.md#音源ogg--player) |
+| mp3 などを流す | `Disperl::Voice::Player`（ffmpeg でリエンコード） | [音声（Voice）](voice.md#音源ogg--player) |
+| E2EE（DAVE）を使う | `Disperl::Voice::Dave`（2026-03 以降は実質必須） | [音声（Voice）](voice.md#e2eedave) |
+| 一時停止 / 再開 / 停止する | `$voice->pause` / `resume` / `stop_source` | [音声（Voice）](voice.md#再生) |
 
 ## 課金・OAuth2・その他
 
