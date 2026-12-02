@@ -33,6 +33,7 @@ perl test.pl help                  # ヘルプ（全コマンド）
 perl test.pl help commands         # カテゴリ一覧
 perl test.pl help poll             # カテゴリで絞り込む
 perl test.pl check                 # トークン / Gateway / チャンネル / ギルド / 権限の確認
+perl test.pl version               # 現在のバージョンと GitHub の最新リリースを比較
 perl test.pl send "こんにちは"       # 送信（引数が無ければ標準入力から）
 perl test.pl embed                 # embed を送信
 perl test.pl history 20            # 履歴を表示（既定 10 / 最大 100）

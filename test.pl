@@ -214,7 +214,7 @@ sub _resolve_emoji {
 
 # ヘルプのカテゴリ（コマンド名の正規表現 => 説明）。上から順に判定する。
 my @HELP_CATEGORIES = (
-    [ basic       => qr/^(check)$/, 'トークン・チャンネルの確認' ],
+    [ basic       => qr/^(check|version)$/, 'トークン・チャンネルの確認・バージョン' ],
     [ message     => qr/^(send|embed|history|typing|react|edit|delete|pin|unpin|pins|purge|reactions|upload|dm|crosspost)$/, 'メッセージ' ],
     [ poll        => qr/^poll/, '投票' ],
     [ thread      => qr/^(thread|threads|thread-join|thread-leave|thread-archive|thread-members|thread-delete|forum-post|forum-tags)$/, 'スレッド / フォーラム' ],
@@ -246,6 +246,7 @@ disperl 動作確認 CLI
 使い方:
   perl test.pl help [カテゴリ]        ヘルプを表示する（help commands でカテゴリ一覧）
   perl test.pl check                 トークン / チャンネル / ギルド / 権限 / Gateway を確認する
+  perl test.pl version               現在のバージョンと GitHub の最新リリースを比較する
   perl test.pl send <本文>            メッセージを送信する（標準入力も可）
   perl test.pl embed                 embed を送信する
   perl test.pl history [件数]         履歴を表示する（既定 10 / 最大 100）
@@ -717,6 +718,50 @@ sub _print_help_category {
     }
 
     return $printed;
+}
+
+# 現在の $VERSION と GitHub の最新リリースを比較する。
+# ネットワークは叩くが失敗しても警告だけで終わる（起動時の自動チェックはしない方針）。
+sub cmd_version {
+    my $current = Disperl::Client->VERSION;
+    out "disperl $current\n";
+
+    my $repo = $ENV{DISPERL_REPO} || 'kamabokoheika/disperl';
+    require HTTP::Tiny;
+    my $http = HTTP::Tiny->new(timeout => 10);
+    my $res  = eval { $http->get("https://api.github.com/repos/$repo/releases/latest") };
+    unless ($res && $res->{success}) {
+        my $why = $res ? "$res->{status} $res->{reason}" : ($@ || 'unknown error');
+        chomp $why;
+        out "最新リリースの取得に失敗しました（$why）\n";
+        out "確認は https://github.com/$repo/releases でできます\n";
+        return 1;
+    }
+
+    my $data = eval { JSON::PP->new->decode($res->{content}) } || {};
+    my $tag  = $data->{tag_name} // '';
+    (my $latest = $tag) =~ s/^v//;
+    my $url = $data->{html_url} || "https://github.com/$repo/releases";
+
+    if (_version_cmp($latest, $current) > 0) {
+        out "最新リリースがあります: $latest（現在 $current）\n";
+        out "$url\n";
+        return 1;
+    }
+
+    out "最新です（GitHub の最新リリース: $latest）\n";
+    return 0;
+}
+
+sub _version_cmp {
+    my ($a, $b) = @_;
+    my @a = split /\./, $a // '';
+    my @b = split /\./, $b // '';
+    for my $i (0 .. (@a > @b ? $#a : $#b)) {
+        my ($x, $y) = ($a[$i] // 0, $b[$i] // 0);
+        return $x <=> $y if $x != $y;
+    }
+    return 0;
 }
 
 sub cmd_check {
@@ -6073,6 +6118,7 @@ sub _help_embed {
 
 my %COMMANDS = (
     check     => \&cmd_check,
+    version   => \&cmd_version,
     send      => \&cmd_send,
     embed     => \&cmd_embed,
     history   => \&cmd_history,

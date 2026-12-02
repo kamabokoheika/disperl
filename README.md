@@ -507,6 +507,7 @@ VC 参加の op 4 送信・再接続・負荷の目安など、完全な流れ�
 
 ```sh
 perl test.pl check                 # トークン / Gateway / チャンネル / ギルド / 権限の確認
+perl test.pl version               # 現在のバージョンと GitHub の最新リリースを比較
 perl test.pl send "こんにちは"
 perl test.pl embed
 perl test.pl history 20
