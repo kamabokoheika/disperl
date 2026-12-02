@@ -54,6 +54,7 @@ sub connect {
         frag_op => undef,
         closed  => 0,
         host    => $host,
+        port    => $port,
         path    => $path,
         max_message_size => $args{max_message_size} // $DEFAULT_MAX_MESSAGE_SIZE,
     }, $class;
@@ -168,12 +169,16 @@ sub _handshake {
     my ($self, $timeout) = @_;
 
     my $key = encode_base64(_random_bytes(16), '');
+    my $host_hdr = $self->{host};
+    $host_hdr .= ":$self->{port}"
+        if defined $self->{port} && $self->{port} != 443 && $self->{port} != 80;
     my $req = "GET $self->{path} HTTP/1.1\r\n"
-        . "Host: $self->{host}\r\n"
+        . "Host: $host_hdr\r\n"
         . "Upgrade: websocket\r\n"
         . "Connection: Upgrade\r\n"
         . "Sec-WebSocket-Key: $key\r\n"
         . "Sec-WebSocket-Version: 13\r\n"
+        . "User-Agent: disperl/0.1.0\r\n"
         . "\r\n";
     $self->_write_all($req);
 
