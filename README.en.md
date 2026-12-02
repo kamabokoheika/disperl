@@ -100,8 +100,8 @@ $voice->play($player);
 
 ## Documentation
 
-- [English index](docs/en/README.md) — translated pages (in progress)
-- [Japanese index](docs/README.md) — canonical, full set (40 pages)
+- [English index](docs/en/README.md) — all 38 pages translated
+- [Japanese index](docs/README.md) — canonical, full set
 - Tutorial / cookbook / per-module references live under `docs/`
 
 ## Tests

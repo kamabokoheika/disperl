@@ -1,5 +1,7 @@
 # disperl
 
+[English](README.en.md)
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Perl](https://img.shields.io/badge/perl-5.20%2B-blue)
 ![AI generated](https://img.shields.io/badge/AI%20generated-102%25-purple)

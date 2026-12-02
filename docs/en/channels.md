@@ -301,8 +301,8 @@ $client->update_user_voice_state($guild_id, $user_id,
 | `update_user_voice_state($guild_id, $user_id, %opts)` | `1` | `channel_id` / `suppress` (requires `MUTE_MEMBERS`) |
 
 - These target stage channels (you get `404 Unknown Voice State` if not connected)
-- Voice connections (joining / leaving VCs) are out of scope (see
-  [Implementation coverage](README.md#implementation-coverage))
+- Voice connections (joining / leaving VCs) are out of scope (see the
+  [implementation coverage](../../README.md#実装範囲) in the Japanese README)
 
 ## Related pages
 
