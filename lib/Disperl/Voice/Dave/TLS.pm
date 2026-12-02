@@ -2,7 +2,7 @@ package Disperl::Voice::Dave::TLS;
 use strict;
 use warnings;
 
-our $VERSION = '0.1.0';
+our $VERSION = '0.2.0';
 
 use Exporter 'import';
 our @EXPORT_OK = qw(tls_u8 tls_u16 tls_u32 tls_u64 tls_opaque8 tls_opaque16

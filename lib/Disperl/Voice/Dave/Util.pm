@@ -2,7 +2,7 @@ package Disperl::Voice::Dave::Util;
 use strict;
 use warnings;
 
-our $VERSION = '0.1.0';
+our $VERSION = '0.2.0';
 
 use Exporter 'import';
 our @EXPORT_OK = qw(uleb128_encode uleb128_decode encode_uint16 decode_uint16

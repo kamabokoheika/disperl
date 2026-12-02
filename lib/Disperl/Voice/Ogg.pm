@@ -2,7 +2,7 @@ package Disperl::Voice::Ogg;
 use strict;
 use warnings;
 
-our $VERSION = '0.1.0';
+our $VERSION = '0.2.0';
 
 # Ogg ページ demuxer（依存モジュールなし）。
 # ffmpeg の libopus 出力（-f ogg）から Opus パケットを取り出す用途。
