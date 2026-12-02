@@ -68,8 +68,11 @@ sub hexd { pack 'H*', $_[0] }
 
 # 乱数。/dev/urandom を使えない環境（Windows 等）でも動くように:
 #   1. /dev/urandom（UNIX 系、一度開いておく）
-#   2. Crypt::URandom（入っていれば）
+#   2. Crypt::PRNG（CryptX に同梱。全 OS で安全に動く）
 #   3. rand + 時刻 + PID を SHA-256 に通したフォールバック
+# 注: Crypt::URandom は使わない。Win32::API 経由の CryptGenRandom が
+#     Strawberry Perl 5.42 ではプロトタイプ不一致で、eval では拾えない
+#     プロセス全体のセグフォになる（Windows 実機で再現済み）。
 my $URANDOM;
 my $URANDOM_TRIED = 0;
 
@@ -78,12 +81,17 @@ sub random_bytes {
 
     if (!$URANDOM_TRIED) {
         $URANDOM_TRIED = 1;
-        $URANDOM = undef;
         if (open my $fh, '<:raw', '/dev/urandom') {
             $URANDOM = $fh;
+        } elsif (eval { require Crypt::PRNG; 1 }) {
+            $URANDOM = 'prng';    # CryptX 同梱の暗学 RNG（Windows でも安全）
         }
     }
-    if ($URANDOM) {
+    if ($URANDOM && !ref $URANDOM) {    # Crypt::PRNG
+        my $bytes = Crypt::PRNG::random_bytes($n);
+        return $bytes if defined $bytes && length($bytes) >= $n;
+    }
+    if ($URANDOM) {                     # /dev/urandom
         my $buf = '';
         while (length($buf) < $n) {
             my $r = sysread($URANDOM, my $c, $n - length($buf));
@@ -91,11 +99,6 @@ sub random_bytes {
             $buf .= $c;
         }
         return $buf if length($buf) >= $n;
-    }
-
-    if (eval { require Crypt::URandom; 1 }) {
-        my $bytes = eval { Crypt::URandom::urandom($n) };
-        return $bytes if defined $bytes && length($bytes) >= $n;
     }
 
     my $bytes = '';
