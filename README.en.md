@@ -11,7 +11,7 @@
 >
 > - Decisions on direction and verification of behavior are done by the human owner,
 >   but the code is written by AI. The documentation under `docs/` is AI-generated too
-> - Network-free tests (57 files / 666 tests) are provided, but **with no warranty**.
+> - Network-free tests (57 files / 667 tests) are provided, but **with no warranty**.
 >   Please verify in your own environment before production use
 > - License: [MIT](LICENSE)
 > - Issues / PRs are welcome; AI may also handle the responses
@@ -110,7 +110,7 @@ $voice->play($player);
 prove -l t
 ```
 
-Network-free (fake UA / WebSocket), 57 files / 666 tests, and `t/` never reads `.env`.
+Network-free (fake UA / WebSocket), 57 files / 667 tests, and `t/` never reads `.env`.
 No `Makefile.PL` needed — `prove -l t` and `perl test.pl` are all there is.
 
 ## License
