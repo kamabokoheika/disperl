@@ -35,7 +35,7 @@ What you need:
 
 Within this tutorial you need **no additional installed modules** (REST /
 Gateway / commands all run on core modules + `IO::Socket::SSL`). The full
-dependency list is in [the README requirements](../../README.md#requirements).
+dependency list is in [the README requirements](../../README.en.md#requirements).
 
 Create `.env` (already gitignored; template in `.env.example`).
 
