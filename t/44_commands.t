@@ -243,6 +243,24 @@ subtest 'option validation' => sub {
     }, qr/channel type must be an integer between 0 and 16/, 'channel type range';
 
     like exception {
+        option(name => 'f', type => 'string', description => 'F', file_types => ['.pdf'])
+    }, qr/file_types is only allowed for ATTACHMENT/, 'file_types type';
+
+    like exception {
+        option(name => 'f', type => 'attachment', description => 'F',
+            file_types => [ ('.png') x 11 ])
+    }, qr/file_types must be an array reference of at most 10 items/, 'file_types count';
+
+    like exception {
+        option(name => 'f', type => 'attachment', description => 'F',
+            file_types => ['.pdf', ''])
+    }, qr/file_types entries must be non-empty strings/, 'file_types empty entry';
+
+    my $attachment = option(name => 'f', type => 'attachment', description => 'F',
+        file_types => ['image', '.PDF']);
+    is_deeply $attachment->{file_types}, ['image', '.pdf'], 'file_types normalized';
+
+    like exception {
         option(name => 'q', type => 'string', description => 'Q',
             choices => [ { name => 'a', value => 'x' x 101 } ])
     }, qr/string choice value must be 1-100 characters/, 'choice value length';

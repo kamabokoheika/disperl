@@ -119,6 +119,7 @@ $oauth->revoke_token($new->{access_token})
 | `pkce_pair($verifier?)` | hash | `code_verifier` / `code_challenge` / `code_challenge_method` |
 | `state($bytes?)` | string | A random `state` (default 32 bytes = 43 chars) |
 | `verify_state($expected, $received)` | `0` / `1` | Compare `state` values |
+| `verify_iss($received)` | `0` / `1` | Verify the authorization redirect's `iss` (RFC 9207) |
 | `exchange_code($code, %opts)` | hash / `undef` | Exchange an authorization code for a token |
 | `refresh_token($token, %opts)` | hash / `undef` | Refresh an access token |
 | `revoke_token($token, %opts)` | `1` / `undef` | Revoke a token |
@@ -134,6 +135,8 @@ $oauth->revoke_token($new->{access_token})
 - Exchange, refresh, and revoke return `undef` on failure with `last_error`
   holding `{ status, error, message }`. Network errors have `status` 599
 - Use an unguessable `state` and always verify it in the callback
+- The callback's `iss` parameter (RFC 9207; Discord always sends
+  `https://discord.com`) can be verified with `$oauth->verify_iss($received_iss)`
 - Only the session that built the authorize URL holds the PKCE
   `code_verifier`; do not show it to others. `code_challenge_method` should be
   the default `S256`

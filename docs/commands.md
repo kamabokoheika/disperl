@@ -147,6 +147,24 @@ option(
 );
 ```
 
+### ファイル種別（ATTACHMENT）
+
+`ATTACHMENT` には `file_types` を指定できます（最大 10 個）。値はグループ名
+（`image` / `video` / `audio`）か、ドット付き拡張子（`.pdf` など）です。
+拡張子は Discord 側と同じく小文字へ正規化されます。
+
+```perl
+option(
+    name       => 'upload',
+    description => '添付ファイル',
+    type       => 'attachment',
+    file_types => [ 'image', '.pdf' ],
+);
+```
+
+> 拡張子の一致のみで中身は検査されません（Discord の仕様）。危険な種類を
+> 受け付ける場合は受信側で検証してください。
+
 ### サブコマンド
 
 `SUB_COMMAND` / `SUB_COMMAND_GROUP` は `options` で子を持ちます。
@@ -197,6 +215,7 @@ my $config = command(
 | autocomplete | `STRING` / `INTEGER` / `NUMBER` のみ。`choices` と併用不可 |
 | min / max | `INTEGER` / `NUMBER` のみ。`INTEGER` は整数。±2^53 以内 |
 | channel_types | `CHANNEL` のみ。各値は 0〜16 |
+| file_types | `ATTACHMENT` のみ。最大 10 個の文字列（グループ名 / ドット付き拡張子。拡張子は小文字化） |
 | integration_types | 0〜1（GUILD_INSTALL / USER_INSTALL） |
 | contexts | 0〜2（サーバー / DM / プライベートチャンネル） |
 

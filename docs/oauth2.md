@@ -118,6 +118,7 @@ $oauth->revoke_token($new->{access_token})
 | `pkce_pair($verifier?)` | ハッシュ | `code_verifier` / `code_challenge` / `code_challenge_method` |
 | `state($bytes?)` | 文字列 | ランダムな `state`（既定 32 バイト = 43 文字） |
 | `verify_state($expected, $received)` | `0` / `1` | `state` を比較する |
+| `verify_iss($received)` | `0` / `1` | 認可リダイレクトの `iss`（RFC 9207）を検証する |
 | `exchange_code($code, %opts)` | ハッシュ / `undef` | 認可コードをトークンに交換する |
 | `refresh_token($token, %opts)` | ハッシュ / `undef` | アクセストークンを更新する |
 | `revoke_token($token, %opts)` | `1` / `undef` | トークンを失効させる |
@@ -133,6 +134,8 @@ $oauth->revoke_token($new->{access_token})
 - トークン交換・更新・失効は失敗時に `undef` を返し、`last_error` に
   `{ status, error, message }` を入れます。ネットワークエラーは `status` が `599` です
 - `state` は推測できない値を使い、コールバックで必ず照合してください
+- コールバックの `iss` パラメータ（RFC 9207、Discord は常に `https://discord.com`）は
+  `$oauth->verify_iss($received_iss)` で検証できます
 - PKCE の `code_verifier` は認可 URL を作ったセッションだけが保持し、
   他の人に見せないでください。`code_challenge_method` は既定の `S256` を推奨します
 - `client_secret` はサーバー側だけで使い、ブラウザやクライアントアプリに埋め込まないでください。

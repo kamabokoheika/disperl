@@ -32,6 +32,10 @@ my $AUTHORIZE_BASE = 'https://discord.com/oauth2/authorize';
 my $TOKEN_URL      = 'https://discord.com/api/oauth2/token';
 my $REVOKE_URL     = 'https://discord.com/api/oauth2/token/revoke';
 
+# RFC 9207: 認可リダイレクトに付く iss パラメータの期待値。
+# （2026-10-14 の changelog で Discord 側も対応を公表済み）
+my $DEFAULT_ISSUER = 'https://discord.com';
+
 my $JSON = JSON::PP->new->utf8(1);
 
 # RFC 7636 の code_verifier（43〜128 文字の unreserved 文字）。
@@ -72,6 +76,7 @@ sub new {
         authorize_endpoint => $args{authorize_endpoint} // $AUTHORIZE_BASE,
         token_endpoint     => $args{token_endpoint}     // $TOKEN_URL,
         revoke_endpoint    => $args{revoke_endpoint}    // $REVOKE_URL,
+        expected_issuer    => $args{expected_issuer}    // $DEFAULT_ISSUER,
 
         last_error  => undef,
         last_state  => undef,
@@ -117,6 +122,16 @@ sub verify_state {
     }
 
     return $diff == 0 ? 1 : 0;
+}
+
+# RFC 9207: 認可リダイレクトのクエリに付く iss パラメータを検証する。
+# Discord は常に https://discord.com を送る（2026-10-14 の changelog）。
+sub verify_iss {
+    my ($self, $received) = @_;
+
+    my $expected = $self->{expected_issuer} // $DEFAULT_ISSUER;
+    return 0 unless defined $received && length $received;
+    return $received eq $expected ? 1 : 0;
 }
 
 # PKCE の code_verifier / code_challenge を作る。

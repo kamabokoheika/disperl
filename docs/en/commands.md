@@ -149,6 +149,24 @@ option(
 );
 ```
 
+### File types (ATTACHMENT)
+
+`ATTACHMENT` accepts `file_types` (up to 10). Each value is a group name
+(`image` / `video` / `audio`) or a dot-prefixed extension (e.g. `.pdf`).
+Dot-prefixed extensions are normalized to lowercase, matching Discord.
+
+```perl
+option(
+    name       => 'upload',
+    description => 'attached file',
+    type       => 'attachment',
+    file_types => [ 'image', '.pdf' ],
+);
+```
+
+> Only the extension is checked, not the file contents (a Discord-side
+> behavior). Validate the received file on your side for dangerous types.
+
 ### Subcommands
 
 `SUB_COMMAND` / `SUB_COMMAND_GROUP` hold children in `options`. When the
@@ -199,6 +217,7 @@ The following are validated before sending; violations `die`.
 | autocomplete | Only `STRING` / `INTEGER` / `NUMBER`. Cannot combine with `choices` |
 | min / max | Only `INTEGER` / `NUMBER`. `INTEGER` must be integral, within ±2^53 |
 | channel_types | `CHANNEL` only. Values 0–16 |
+| file_types | `ATTACHMENT` only. Up to 10 strings (group names / dot-prefixed extensions, lowercased) |
 | integration_types | 0–1 (GUILD_INSTALL / USER_INSTALL) |
 | contexts | 0–2 (server / DM / private channel) |
 

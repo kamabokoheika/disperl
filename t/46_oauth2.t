@@ -116,6 +116,21 @@ subtest 'state' => sub {
     ok !$oauth->verify_state(undef, 'abc'), 'undef state does not match';
 };
 
+subtest 'verify_iss' => sub {
+    my $oauth = oauth_with(FakeUA->new);
+
+    ok $oauth->verify_iss('https://discord.com'), 'default issuer matches';
+    ok !$oauth->verify_iss('https://evil.example'), 'other issuer does not match';
+    ok !$oauth->verify_iss(undef), 'undef issuer does not match';
+
+    my $custom = Disperl::OAuth2->new(
+        client_id       => 'id',
+        expected_issuer => 'https://example.com',
+    );
+    ok $custom->verify_iss('https://example.com'), 'custom issuer matches';
+    ok !$custom->verify_iss('https://discord.com'), 'custom issuer rejects the default';
+};
+
 subtest 'authorize_url' => sub {
     my $oauth = oauth_with(FakeUA->new);
 

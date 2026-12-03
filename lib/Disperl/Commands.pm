@@ -250,6 +250,7 @@ sub normalize_option {
         delete $out{min_value};
         delete $out{max_value};
         delete $out{channel_types};
+        delete $out{file_types};
         die "subcommands cannot have choices\n" if exists $out{choices};
     } else {
         if (exists $out{required}) {
@@ -344,6 +345,23 @@ sub normalize_option {
         $out{channel_types} = [ map { $_ + 0 } @$channel_types ];
     }
 
+    if (exists $out{file_types}) {
+        die "file_types is only allowed for ATTACHMENT options\n"
+            if $type != 11;
+
+        my $file_types = $out{file_types};
+        die "file_types must be an array reference of at most 10 items\n"
+            unless ref $file_types eq 'ARRAY' && @$file_types <= 10;
+        for my $file_type (@$file_types) {
+            die "file_types entries must be non-empty strings\n"
+                if ref $file_type || !defined $file_type || !length $file_type;
+            # ドット付き拡張子は Discord 側と同じく小文字へ正規化する
+            # （グループ名 image / video / audio はそのまま）
+            $file_type = lc $file_type if $file_type =~ /^\./;
+        }
+        $out{file_types} = [@$file_types];
+    }
+
     return \%out;
 }
 
@@ -432,7 +450,7 @@ my @COMMAND_FIELDS = qw(
 
 my @OPTION_FIELDS = qw(
     name description type required choices options channel_types
-    min_value max_value autocomplete
+    min_value max_value autocomplete file_types
     name_localizations description_localizations
 );
 
