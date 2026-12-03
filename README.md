@@ -96,17 +96,27 @@ Perl 製の Discord Bot 向けライブラリです。REST API と Gateway（Web
 ## 必要環境
 
 - Perl 5.20 以降（動作確認は Strawberry Perl 5.42.3 / 64bit ポータブル版）
-- `Disperl::Client` は core モジュールのみ
-  （`HTTP::Tiny` / `JSON::PP` / `Encode` / `Time::HiRes`）
-- `Disperl::Gateway` は `IO::Socket::SSL` を使用
-  （Strawberry Perl に同梱。HTTPS を使う時点で実質必須）
-- `Disperl::HttpInteractions` の署名検証は `Crypt::PK::Ed25519`（CryptX）を使用
-  （内蔵 HTTP サーバー部分は core のみ。`verifier` で検証処理を差し替え可）
-- `Disperl::Voice` は追加依存なし（XChaCha20-Poly1305 / MLS 1.0 / P-256 /
-  AES-128-GCM はすべて同梱の純 Perl 実装）。mp3 などの非 Opus 音源を
-  再生するときだけ外部ツールの `ffmpeg` が必要（Ogg Opus 音源なら不要）
-- テストは `Test::More`（core）のみ
-  （Ed25519 のテストは `Crypt::PK::Ed25519` が無い環境ではスキップ）
+- 依存は最小限で、**基本は core モジュールだけで動きます**
+
+| 使う機能 | 追加で必要なもの | 無い場合の挙動 |
+|---|---|---|
+| REST（`Disperl::Client`） | なし（core のみ: `HTTP::Tiny` / `JSON::PP` / `Encode` / `Time::HiRes`） | — |
+| Gateway（`Disperl::Gateway`） | `IO::Socket::SSL`（Strawberry Perl に同梱） | 接続できない |
+| 音声（`Disperl::Voice`） | なし（XChaCha20 / MLS 1.0 / P-256 / AES-GCM は同梱の純 Perl） | — |
+| 音源の再生 | Ogg Opus（48kHz・20ms）なら不要。mp3 等は外部ツール `ffmpeg` | passthrough のみ使える |
+| HTTP インタラクション / Webhook Events | `Crypt::PK::Ed25519`（CryptX）。内蔵 HTTP サーバー部分は core のみ | 署名検証が 500 を返す（`verifier` で差し替え可） |
+| OAuth2（PKCE） | なし（`Digest::SHA` は core） | — |
+| テスト | `Test::More`（core） | Ed25519 のテストは CryptX 無しではスキップ |
+
+乱数は `/dev/urandom`（UNIX 系）→ `Crypt::PRNG`（CryptX 同梱）→ SHA ベースの
+フォールバック、の順で確保します。どの環境でも動きますが、**音声の E2EE 鍵生成を
+実運用で使う場合は CryptX を推奨**（フォールバック乱数は鍵素材として弱いため）。
+
+補足:
+
+- `ffmpeg` は外部ツール（CPAN 依存ではない）。音源を事前に Ogg Opus へ
+  変換しておけば ffmpeg 自体不要で運用できます
+- `verifier` で署名検証を差し替える場合、`Crypt::PK::Ed25519` は不要です
 
 Windows で管理者権限が無い場合は、Strawberry Perl のポータブル版を
 ASCII のみのパスに置き、`c\bin` を `PATH` に追加してください。

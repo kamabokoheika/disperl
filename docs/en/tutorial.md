@@ -3,9 +3,13 @@
 A step-by-step path from zero to a running bot with disperl.
 
 1. Send a message (REST only)
-2. React to a button (components + response)
-3. Stay connected and receive events (Gateway)
-4. Register a slash command
+2. Embeds and attachments
+3. React to a button (components + response)
+4. Stay connected and receive events (Gateway)
+5. Register a slash command
+6. Organize with the Router (recommended structure)
+7. Error handling basics
+8. When things go wrong
 
 ## Table of contents
 
@@ -15,7 +19,10 @@ A step-by-step path from zero to a running bot with disperl.
 - [4. Reacting to a button](#4-reacting-to-a-button)
 - [5. Staying connected (Gateway)](#5-staying-connected-gateway)
 - [6. Slash commands](#6-slash-commands)
-- [7. When things go wrong](#7-when-things-go-wrong)
+- [7. Organizing with the Router](#7-organizing-with-the-router)
+- [8. Error handling basics](#8-error-handling-basics)
+- [9. When things go wrong](#9-when-things-go-wrong)
+- [10. Next steps](#10-next-steps)
 - [Related pages](#related-pages)
 
 ## 1. Preparation
@@ -25,6 +32,10 @@ What you need:
 - Perl 5.20+
 - A bot token (Discord Developer Portal → Applications → Bot)
 - `IO::Socket::SSL` if you use the Gateway (WebSocket) — bundled with Strawberry Perl
+
+Within this tutorial you need **no additional installed modules** (REST /
+Gateway / commands all run on core modules + `IO::Socket::SSL`). The full
+dependency list is in [the README requirements](../../README.md#requirements).
 
 Create `.env` (already gitignored; template in `.env.example`).
 
@@ -53,7 +64,7 @@ Member OK: mybot (1 role: mybot)
 Permissions OK: VIEW_CHANNEL, SEND_MESSAGES, EMBED_LINKS, ATTACH_FILES, READ_MESSAGE_HISTORY
 ```
 
-If you see a permissions NG or an error, see [7. When things go wrong](#7-when-things-go-wrong).
+If you see a permissions NG or an error, see [9. When things go wrong](#9-when-things-go-wrong).
 
 ## 2. Sending a message
 
@@ -225,9 +236,94 @@ on_command => sub {
 - Guild commands apply instantly; global ones (`register_global_commands`) take up to an hour
 - For `options` and autocomplete see [Interactions](interactions.md)
 - To build definitions and sync only differences see [Command builders](commands.md)
-- To route commands, buttons, and modals together see [Router](router.md)
 
-## 7. When things go wrong
+## 7. Organizing with the Router
+
+As commands and buttons grow, the if-chains inside callbacks balloon.
+`Disperl::Router` keeps **definitions and handlers in one place** and connects
+to the Gateway in a single line. Recommended for medium-sized bots and up.
+
+```perl
+use Disperl::Commands qw(command option);
+use Disperl::Router;
+
+my @commands = (
+    command(name => 'ping', description => 'replies pong'),
+    command(
+        name        => 'roll',
+        description => 'rolls a die',
+        options     => [
+            option(name => 'sides', description => 'number of sides',
+                   type => 'integer', min_value => 2, max_value => 100),
+        ],
+    ),
+);
+
+# diff-based registration (sync_commands) is recommended
+$client->sync_commands($app_id, \@commands, guild_id => $guild_id);
+
+my $router = Disperl::Router->new(client => $client);
+$router->command(ping => sub {
+    my ($ctx) = @_;
+    $ctx->reply('pong', ephemeral => 1);
+});
+$router->command(roll => sub {
+    my ($ctx) = @_;
+    my $sides = $ctx->option('sides') // 6;
+    $ctx->reply('🎲 ' . (int rand($sides) + 1));
+});
+
+# buttons live on the same router (dispatched by custom_id)
+$router->component('run:yes' => sub {
+    my ($ctx) = @_;
+    $ctx->update('done');
+});
+
+# the Gateway only needs the router (interaction callbacks are wired automatically)
+my $gw = Disperl::Gateway->new(
+    token   => $ENV{DISCORD_TOKEN},
+    intents => [qw(GUILDS)],
+    router  => $router,
+);
+$gw->run;
+```
+
+- `$ctx->reply` responds; `$ctx->option('name')` reads argument values
+- `cooldown => seconds` prevents spam (per user); `ephemeral => 1` shows only to the invoker
+- A dying handler does not cut the connection — the error is replied ephemeral
+- Details in [Router](router.md)
+
+## 8. Error handling basics
+
+### REST (`send_message` etc.)
+
+- Failures are `undef` + `last_error` (`{ status, code, message }`). **`last_error`
+  resets to `undef` on success** — read it right after a failure
+- 429 / 5xx are retried automatically (settings in [Client](client.md))
+
+```perl
+my $msg = $client->send_message($channel, '...');
+if (!$msg) {
+    my $err = $client->last_error;
+    warn "send failed: $err->{status} $err->{message}\n";
+}
+```
+
+### Gateway (callbacks)
+
+- A dying callback **does not cut the connection**. The error arrives in
+  `on_error` and processing continues
+- Always include `on_error => sub { warn "[bot] $_[0]\n" }` — it makes
+  debugging much easier
+
+### Interactions
+
+- Responses are due **within 3 seconds**. For slow work:
+  `defer_interaction` → work → `edit_interaction_response`
+- A `reply` after `defer` becomes a followup. To rewrite the original deferred
+  response, use `edit_interaction_response`
+
+## 9. When things go wrong
 
 | Symptom | What to check |
 |---|---|
@@ -237,17 +333,26 @@ on_command => sub {
 | Message bodies are empty | Did you enable `MESSAGE_CONTENT` (Privileged Intent)? |
 | `429` appears | disperl retries automatically. If frequent, review your send interval |
 | "The application didn't respond" | The 3-second rule. Use `defer_interaction` |
+| voice WS closes with 4017 | You did not pass `dave =>` (E2EE required) |
 
 See [Troubleshooting](troubleshooting.md) for more; the CLI list is in [CLI](cli.md).
 
+## 10. Next steps
+
+- **Voice (play audio in a VC)**: [Voice](voice.md) — E2EE (DAVE) support; no
+  ffmpeg needed for Ogg Opus sources
+- **Threads / forums**: [Threads](threads.md) / [Forums](forums.md)
+- **Operations** (audit log, AutoMod, member management): look it up in the
+  [Cookbook](cookbook.md)
+- **Runnable samples**: `examples/` in the repository ([list](../../examples/README.md))
+
 ## Related pages
 
-- Runnable samples: `examples/` in the repository
-- [Cookbook](cookbook.md)
 - [Client](client.md)
 - [Gateway](gateway.md)
 - [Interactions](interactions.md)
 - [Command builders](commands.md)
 - [Router](router.md)
 - [Components](components.md)
+- [Voice](voice.md)
 - [Troubleshooting](troubleshooting.md)

@@ -44,11 +44,28 @@ progressing under [`docs/en/`](docs/en/README.md).
 ## Requirements
 
 - Perl 5.20+ (tested with Strawberry Perl 5.42.3, 64-bit portable)
-- `Disperl::Client` uses core modules only
-- `Disperl::Gateway` uses `IO::Socket::SSL` (bundled with Strawberry Perl)
-- `Disperl::Voice` adds **no** dependencies — the ciphers are bundled pure-Perl
-  implementations. `ffmpeg` is only needed to play non-Opus sources (mp3, etc.)
-- Signature verification (`HttpInteractions` / `EventWebhooks`) uses `Crypt::PK::Ed25519` (CryptX)
+- Dependencies are minimal — **the basics run on core modules alone**
+
+| Feature | Extra requirement | Behavior when absent |
+|---|---|---|
+| REST (`Disperl::Client`) | none (core only: `HTTP::Tiny` / `JSON::PP` / `Encode` / `Time::HiRes`) | — |
+| Gateway (`Disperl::Gateway`) | `IO::Socket::SSL` (bundled with Strawberry Perl) | cannot connect |
+| Voice (`Disperl::Voice`) | none (XChaCha20 / MLS 1.0 / P-256 / AES-GCM are bundled pure-Perl) | — |
+| Audio sources | Ogg Opus (48 kHz / 20 ms) needs nothing; mp3 etc. need the external `ffmpeg` tool | only passthrough works |
+| HTTP interactions / Webhook Events | `Crypt::PK::Ed25519` (CryptX). The built-in HTTP server part is core | signature verification returns 500 (replaceable via `verifier`) |
+| OAuth2 (PKCE) | none (`Digest::SHA` is core) | — |
+| Tests | `Test::More` (core) | Ed25519 tests skip without CryptX |
+
+Randomness is gathered in order: `/dev/urandom` (UNIX) → `Crypt::PRNG`
+(bundled with CryptX) → SHA-based fallback. It works everywhere, but for
+**production E2EE voice key generation, CryptX is recommended** (the fallback
+random is weak key material).
+
+Notes:
+
+- `ffmpeg` is an external tool (not a CPAN dependency). Convert sources to
+  Ogg Opus beforehand and you can run entirely without ffmpeg
+- With a `verifier` replacement, `Crypt::PK::Ed25519` is not needed
 
 ## Quick start
 

@@ -3,9 +3,13 @@
 disperl で Bot を動かすまでの流れを、順番に進められる形でまとめました。
 
 1. メッセージを送る（REST のみ）
-2. ボタンに反応する（コンポーネント + 応答）
-3. 常駐してイベントを受け取る（Gateway）
-4. スラッシュコマンドを登録する
+2. embed と添付
+3. ボタンに反応する（コンポーネント + 応答）
+4. 常駐してイベントを受け取る（Gateway）
+5. スラッシュコマンドを登録する
+6. Router で整理する（おすすめの構成）
+7. エラー処理の基本
+8. 困ったとき
 
 ## 目次
 
@@ -15,7 +19,10 @@ disperl で Bot を動かすまでの流れを、順番に進められる形で�
 - [4. ボタンに反応する](#4-ボタンに反応する)
 - [5. 常駐してイベントを受け取る（Gateway）](#5-常駐してイベントを受け取るgateway)
 - [6. スラッシュコマンド](#6-スラッシュコマンド)
-- [7. 困ったとき](#7-困ったとき)
+- [7. Router で整理する](#7-router-で整理する)
+- [8. エラー処理の基本](#8-エラー処理の基本)
+- [9. 困ったとき](#9-困ったとき)
+- [10. 次の一歩](#10-次の一歩)
 - [関連ページ](#関連ページ)
 
 ## 1. 準備
@@ -25,6 +32,10 @@ disperl で Bot を動かすまでの流れを、順番に進められる形で�
 - Perl 5.20 以降
 - Bot トークン（Discord Developer Portal → Applications → Bot）
 - Gateway（WebSocket）を使う場合は `IO::Socket::SSL`（Strawberry Perl には同梱）
+
+追加でインストールが必要なモジュールは、このチュートリアルの範囲では**ありません**
+（REST / Gateway / コマンドとも core モジュール + `IO::Socket::SSL` で動きます）。
+全体の依存は [README の必要環境](../README.md#必要環境) に一覧があります。
 
 `.env` を作ります（`.gitignore` 済み。テンプレートは `.env.example`）。
 
@@ -53,7 +64,7 @@ Gateway OK: 推奨シャード 1 / セッション開始 残り 999/1000 回（�
 権限 OK: VIEW_CHANNEL, SEND_MESSAGES, EMBED_LINKS, ATTACH_FILES, READ_MESSAGE_HISTORY
 ```
 
-`権限 NG` やエラーが出る場合は [7. 困ったとき](#7-困ったとき) を参照してください。
+`権限 NG` やエラーが出る場合は [9. 困ったとき](#9-困ったとき) を参照してください。
 
 ## 2. メッセージを送る
 
@@ -225,9 +236,89 @@ on_command => sub {
 - ギルドコマンドは即時反映。グローバル（`register_global_commands`）は最大 1 時間
 - 引数（`options`）の定義やオートコンプリートは [インタラクション](interactions.md) を参照
 - 定義を組み立てて差分だけ登録するなら [コマンド定義](commands.md)
-- コマンド・ボタン・モーダルの振り分けをまとめるなら [インタラクションルーター](router.md)
 
-## 7. 困ったとき
+## 7. Router で整理する
+
+コマンドやボタンが増えてくると、コールバック内の if 文が膨らみます。
+`Disperl::Router` を使うと**定義と処理を 1 か所にまとめられて、Gateway への
+接続も 1 行になります**。中規模以上の Bot ではこちらを推奨します。
+
+```perl
+use Disperl::Commands qw(command option);
+use Disperl::Router;
+
+my @commands = (
+    command(name => 'ping', description => 'pong を返します'),
+    command(
+        name        => 'roll',
+        description => 'サイコロを振ります',
+        options     => [
+            option(name => 'sides', description => '面の数',
+                   type => 'integer', min_value => 2, max_value => 100),
+        ],
+    ),
+);
+
+# 登録は差分同期（sync_commands）がおすすめ
+$client->sync_commands($app_id, \@commands, guild_id => $guild_id);
+
+my $router = Disperl::Router->new(client => $client);
+$router->command(ping => sub {
+    my ($ctx) = @_;
+    $ctx->reply('pong', ephemeral => 1);
+});
+$router->command(roll => sub {
+    my ($ctx) = @_;
+    my $sides = $ctx->option('sides') // 6;
+    $ctx->reply('🎲 ' . (int rand($sides) + 1));
+});
+
+# ボタンも同じルーターに（custom_id で振り分け）
+$router->component('run:yes' => sub {
+    my ($ctx) = @_;
+    $ctx->update('実行しました');
+});
+
+# Gateway には router を渡すだけ（on_command 等の接続は自動）
+my $gw = Disperl::Gateway->new(
+    token   => $ENV{DISCORD_TOKEN},
+    intents => [qw(GUILDS)],
+    router  => $router,
+);
+$gw->run;
+```
+
+- `$ctx->reply` で応答、`$ctx->option('名前')` で引数の値を取得
+- `cooldown => 秒` でスパム防止（ユーザー単位）、`ephemeral => 1` で本人だけに表示
+- ハンドラが `die` しても接続は切れず、エラーは ephemeral で返ります
+- 詳細は [インタラクションルーター](router.md) を参照
+
+## 8. エラー処理の基本
+
+### REST（`send_message` など）
+
+- 失敗は `undef` + `last_error`（`{ status, code, message }`）。**成功すると `last_error` は `undef` に戻る**ので、失敗の直後に読みます
+- 429 / 5xx は自動リトライします（設定は [Client](client.md)）
+
+```perl
+my $msg = $client->send_message($channel, '...');
+if (!$msg) {
+    my $err = $client->last_error;
+    warn "送信失敗: $err->{status} $err->{message}\n";
+}
+```
+
+### Gateway（コールバック）
+
+- コールバックが `die` しても**接続は切れません**。エラーは `on_error` に届いて処理を続けます
+- `on_error => sub { warn "[bot] $_[0]\n" }` の 1 行を必ず入れておくと原因追跡が楽です
+
+### インタラクション
+
+- 応答は **3 秒以内**。時間がかかる処理は `defer_interaction` → 処理 → `edit_interaction_response` の順にします
+- `defer` したあとの `reply` はフォローアップになります。最初の応答の書き換えは `edit_interaction_response` を使います
+
+## 9. 困ったとき
 
 | 症状 | 確認すること |
 |---|---|
@@ -237,17 +328,24 @@ on_command => sub {
 | メッセージ本文が届かない | `MESSAGE_CONTENT`（Privileged Intent）を有効にしたか |
 | `429` が出る | disperl が自動でリトライします。頻発するなら送信間隔を見直し |
 | 応答が「インタラクションに失敗」 | 3 秒ルール。`defer_interaction` を使う |
+| voice WS が 4017 で切れる | `dave =>` を渡していない（E2EE 必須） |
 
 詳しくは [トラブルシューティング](troubleshooting.md)、CLI の一覧は [CLI](cli.md) を参照してください。
 
+## 10. 次の一歩
+
+- **音声（VC で再生）**: [音声（Voice）](voice.md) — E2EE（DAVE）対応。Ogg Opus 音源なら ffmpeg 不要
+- **スレッド / フォーラム**: [スレッド](threads.md) / [フォーラム](forums.md)
+- **運用系**（監査ログ・AutoMod・メンバー管理）: [逆引き](cookbook.md) から引けます
+- **動くサンプル**: リポジトリの `examples/`（[一覧](../examples/README.md)）
+
 ## 関連ページ
 
-- 動くサンプル: リポジトリの `examples/`
-- [逆引き](cookbook.md)
 - [Client](client.md)
 - [Gateway](gateway.md)
 - [インタラクション](interactions.md)
 - [コマンド定義](commands.md)
 - [インタラクションルーター](router.md)
 - [コンポーネント](components.md)
+- [音声（Voice）](voice.md)
 - [トラブルシューティング](troubleshooting.md)
