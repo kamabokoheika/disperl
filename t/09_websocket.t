@@ -201,6 +201,16 @@ subtest 'oversized messages are rejected' => sub {
     like $@, qr/message too large \(max 64 bytes\)/, 'fragments over the limit';
 };
 
+subtest 'extended frame lengths stay exact' => sub {
+    my ($client, $server) = socket_pair();
+    my $ws = Disperl::WebSocket->new_from_socket(sock => $client);
+    print {$server} pack('CCNN', 0x82, 127, 0, 65536), 'x' x 65536;
+    is length($ws->recv_frame(timeout => 2)->{payload}), 65536, '64-bit length prefix';
+    print {$server} pack('CCNN', 0x82, 127, 1, 1);
+    eval { $ws->recv_frame(timeout => 1) };
+    like $@, qr/frame too large/, 'high word cannot be truncated to a small frame';
+};
+
 subtest 'oversized control frames are rejected' => sub {
     my ($client, $server) = socket_pair();
     my $ws = Disperl::WebSocket->new_from_socket(sock => $client);

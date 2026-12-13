@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Storable ();
+use Disperl::UInt64 qw(u64_be u64_cmp add_u32);
 
 use Disperl::Voice::Dave::TLS qw(tls_u8 tls_u16 tls_u32 tls_opaqueV tls_varint Reader);
 use Disperl::Voice::Dave::Util qw(uleb128_encode uleb128_decode random_bytes);
@@ -466,7 +467,7 @@ sub _group_id_bytes {
     my ($self) = @_;
     my $g = $self->{group_id};
     return '' unless defined $g && length $g;
-    return pack('Q>', $g) unless ref $g || $g =~ /\D/;
+    return u64_be($g) unless ref $g || $g =~ /\D/;
     return "$g";
 }
 
@@ -592,7 +593,7 @@ sub commit_pending_proposals {
 
     # 同一 epoch で 2 回 commit するとローカル状態だけが先行するので 1 回に限る。
     # （gateway は epoch ごとに最初の commit だけを broadcast する）
-    if (defined $self->{commit_epoch} && $self->{commit_epoch} == $sess->epoch) {
+    if (defined $self->{commit_epoch} && u64_cmp($self->{commit_epoch}, $sess->epoch) == 0) {
         $self->log('DAVE commit already sent for this epoch');
         return 0;
     }
@@ -669,7 +670,7 @@ sub _on_announce_commit {
     # 自分の commit がまだ選ばれていない場合に備え、commit 前の状態に戻して適用する
     my $base = $self->{commit_base};
     if ($base && $base->{epoch} > 0
-        && ($self->{session}->epoch // 0) > $base->{epoch}) {
+        && u64_cmp($self->{session}->epoch // 0, $base->{epoch}) > 0) {
         $self->{session}   = $base->{session};
         $self->{proposals} = $base->{proposals};
         $self->{ratchets}  = {};
@@ -773,7 +774,7 @@ sub encrypt_frame {
     my $base = $self->_self_base_secret or return $opus;
 
     my $nonce = $self->{nonce} & 0xffffffff;
-    $self->{nonce} = ($nonce + 1) & 0xffffffff;
+    $self->{nonce} = add_u32($nonce, 1);
 
     # generation は truncated nonce の最上位バイト（仕様）
     my $generation = $nonce >> 24;
@@ -935,8 +936,8 @@ Disperl::Voice::Dave - Discord の E2EE（DAVE）
 =head1 SYNOPSIS
 
     my $dave = Disperl::Voice::Dave->new(
-        user_id  => 123456789012345678,
-        group_id => 987654321098765432,    # voice channel id（必須）
+        user_id  => '123456789012345678',
+        group_id => '987654321098765432',    # voice channel id（必須）
     );
     $dave->setup_keys;                  # 鍵を生成（保存は呼び出し側の責務）
 

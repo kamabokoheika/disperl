@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
+use Disperl::UInt64 qw(NATIVE_U64 u64_le read_u64_le);
 
 our @EXPORT_OK = qw(
     permission_bits permission_names permission_map
@@ -70,11 +71,19 @@ my @PERMISSIONS = (
 
 my %BIT = map { $_->[0] => $_->[1] } @PERMISSIONS;
 
-# 64bit Perl では 1 << 52 まで正確に扱える（Discord の最大ビットは 52）。
+# 64bit Perl は従来の整数演算。32bit Perl は同じ OR / AND / NOT を
+# 8 バイトの LE 文字列に対して行い、数値との変換は API 境界だけで行う。
+my $ZERO = NATIVE_U64 ? 0 : "\0" x 8;
 sub _bit {
-    my ($index) = @_;
-    return 1 << $index;
+    return 1 << $_[0] if NATIVE_U64;
+    my $mask = $ZERO;
+    vec($mask, $_[0], 1) = 1;
+    return $mask;
 }
+sub _has   { return NATIVE_U64 ? ($_[0] & (1 << $_[1])) : vec($_[0], $_[1], 1) }
+sub _value { return NATIVE_U64 ? $_[0] : read_u64_le($_[0]) }
+my $ALL = $ZERO;
+$ALL |= _bit($_->[1]) for @PERMISSIONS;
 
 # 権限名（複数）をビットマスクに変換する。
 #   permission_bits(qw(VIEW_CHANNEL SEND_MESSAGES))
@@ -83,13 +92,13 @@ sub permission_bits {
     my (@names) = @_;
     @names = @{ $names[0] } if @names == 1 && ref $names[0] eq 'ARRAY';
 
-    my $bits = 0;
+    my $bits = $ZERO;
     for my $name (@names) {
         next unless defined $name;
 
         # 数値はそのまま OR する（名前と混在してもよい）
         if (!ref $name && $name =~ /^\d+\z/) {
-            $bits |= $name + 0;
+            $bits |= _mask($name);
             next;
         }
 
@@ -98,7 +107,7 @@ sub permission_bits {
             unless exists $BIT{$key};
         $bits |= _bit($BIT{$key});
     }
-    return $bits;
+    return _value($bits);
 }
 
 # ビットマスクに含まれる権限名を返す（ビット位置の昇順）。
@@ -108,10 +117,10 @@ sub permission_names {
 
     return () unless defined $bits && !ref $bits && $bits =~ /^\d+\z/;
 
-    my $value = $bits + 0;
+    my $value = _mask($bits);
     my @names;
     for my $entry (@PERMISSIONS) {
-        push @names, $entry->[0] if $value & _bit($entry->[1]);
+        push @names, $entry->[0] if _has($value, $entry->[1]);
     }
     return @names;
 }
@@ -123,16 +132,16 @@ sub permission_map {
 
 # 既知の権限をすべて含むビットマスク。
 sub all_permissions {
-    my $bits = 0;
-    $bits |= _bit($_->[1]) for @PERMISSIONS;
-    return $bits;
+    return _value($ALL);
 }
 
 # ギルド全体での実効権限（チャンネル上書きなし）。
 #   my $bits = guild_permissions($guild, $member);
 # $guild は get_guild / GUILD_CREATE のハッシュ、$member は get_guild_member のハッシュ。
 # ADMINISTRATOR を持つ場合は既知の全権限を返す。
-sub guild_permissions {
+sub guild_permissions { return _value(_guild_mask(@_)) }
+
+sub _guild_mask {
     my ($guild, $member) = @_;
 
     die "guild must be a hash reference\n"   unless ref $guild eq 'HASH';
@@ -143,17 +152,17 @@ sub guild_permissions {
         @{ $guild->{roles} || [] };
 
     my $everyone_id = $guild->{id};
-    my $bits = 0;
-    $bits |= _num($role{$everyone_id}{permissions})
+    my $bits = $ZERO;
+    $bits |= _mask($role{$everyone_id}{permissions})
         if defined $everyone_id && $role{$everyone_id};
 
     for my $role_id (@{ $member->{roles} || [] }) {
         next unless defined $role_id;
         my $entry = $role{$role_id} or next;
-        $bits |= _num($entry->{permissions});
+        $bits |= _mask($entry->{permissions});
     }
 
-    return $bits & _bit(3) ? all_permissions() : $bits;
+    return _has($bits, 3) ? $ALL : $bits;
 }
 
 # チャンネルでの実効権限（権限上書きを適用）。
@@ -163,8 +172,8 @@ sub channel_permissions {
 
     die "channel must be a hash reference\n" unless ref $channel eq 'HASH';
 
-    my $bits = guild_permissions($guild, $member);
-    return $bits if $bits & _bit(3);    # ADMINISTRATOR は上書きを無視する
+    my $bits = _guild_mask($guild, $member);
+    return all_permissions() if _has($bits, 3);    # ADMINISTRATOR は上書きを無視する
 
     my $everyone_id = $guild->{id};
     my $member_id = ref $member->{user} eq 'HASH'
@@ -173,16 +182,17 @@ sub channel_permissions {
 
     my %has_role = map { $_ => 1 } grep { defined } @{ $member->{roles} || [] };
 
-    my ($allow_everyone, $deny_everyone) = (0, 0);
-    my ($allow_roles,    $deny_roles)    = (0, 0);
-    my ($allow_member,   $deny_member)   = (0, 0);
+    my ($allow_everyone, $deny_everyone) = ($ZERO, $ZERO);
+    my ($allow_roles,    $deny_roles)    = ($ZERO, $ZERO);
+    my ($allow_member,   $deny_member)   = ($ZERO, $ZERO);
 
     for my $overwrite (@{ $channel->{permission_overwrites} || [] }) {
         next unless ref $overwrite eq 'HASH';
 
-        my $allow = _num($overwrite->{allow});
-        my $deny  = _num($overwrite->{deny});
-        my $type  = _num($overwrite->{type});
+        my $allow = _mask($overwrite->{allow});
+        my $deny  = _mask($overwrite->{deny});
+        my $type  = $overwrite->{type} // 0;
+        $type = 0 if ref $type || $type !~ /^\d+\z/;
 
         if ($type == 0) {
             if (defined $everyone_id && $overwrite->{id} eq $everyone_id) {
@@ -208,13 +218,13 @@ sub channel_permissions {
     $bits &= ~$deny_member;
     $bits |= $allow_member;
 
-    return $bits;
+    return _value($bits);
 }
 
-sub _num {
+sub _mask {
     my ($value) = @_;
-    return 0 unless defined $value && !ref $value && $value =~ /^\d+\z/;
-    return $value + 0;
+    return $ZERO unless defined $value && !ref $value && $value =~ /^\d+\z/;
+    return NATIVE_U64 ? $value + 0 : u64_le($value);
 }
 
 sub _normalize {
@@ -246,6 +256,7 @@ Disperl::Permissions - Discord の権限ビットを扱うヘルパー
 =head1 DESCRIPTION
 
 Discord の権限は 64bit のビットマスク（API では文字列）で表現されます。
-このモジュールは名前とビットの相互変換だけを行います。
+32bit Perl では大きなマスクを 10 進文字列で返します。上位権限の確認には
+ネイティブの C<&> ではなく C<permission_names> を使ってください。
 
 =cut

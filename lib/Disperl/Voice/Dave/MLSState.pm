@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Digest::SHA qw(sha256 hmac_sha256);
+use Disperl::UInt64 qw(u64_inc);
 
 use Disperl::Voice::Dave::TLS qw(tls_u8 tls_u16 tls_u32 tls_u64 tls_opaqueV
                                  tls_varint Reader);
@@ -127,7 +128,7 @@ sub _self_leaf_node {
             credentials   => [1],
         },
         leaf_node_source => 1,     # key_package
-        lifetime         => { not_before => 0, not_after => 18446744073709551615 },
+        lifetime         => { not_before => 0, not_after => '18446744073709551615' },
         extensions       => [],
     };
 }
@@ -437,7 +438,7 @@ sub _apply_update_path {
         version      => MLS_VERSION,
         cipher_suite => CIPHER_SUITE,
         group_id     => $self->{group_id},
-        epoch        => $self->{epoch} + 1,
+        epoch        => u64_inc($self->{epoch}),
         tree_hash    => $self->{tree_hash},
         confirmed_transcript_hash => $self->{confirmed_transcript_hash},
         extensions   => $self->_group_extensions,
@@ -944,7 +945,7 @@ sub create_commit {
         version      => MLS_VERSION,
         cipher_suite => CIPHER_SUITE,
         group_id     => $self->{group_id},
-        epoch        => $old_epoch + 1,
+        epoch        => u64_inc($old_epoch),
         tree_hash    => $self->{tree_hash},
         confirmed_transcript_hash => $self->{confirmed_transcript_hash},
         extensions   => $self->_group_extensions,
@@ -985,7 +986,7 @@ sub create_commit {
     my $confirmed_input = tls_u16(1) . encode_framed_content($content) . tls_opaqueV($sig);
     my $new_confirmed   = sha256($self->{interim_transcript_hash} . $confirmed_input);
 
-    $self->{epoch} = $old_epoch + 1;
+    $self->{epoch} = u64_inc($old_epoch);
     my $new_ctx = encode_group_context({
         version      => MLS_VERSION,
         cipher_suite => CIPHER_SUITE,
@@ -1151,7 +1152,7 @@ sub process_commit {
     my $confirmed_input = tls_u16(1) . encode_framed_content($content) . tls_opaqueV($pm->{signature});
     my $new_confirmed   = sha256($self->{interim_transcript_hash} . $confirmed_input);
 
-    $self->{epoch}++;
+    $self->{epoch} = u64_inc($self->{epoch});
     my $new_ctx = encode_group_context({
         version      => MLS_VERSION,
         cipher_suite => CIPHER_SUITE,

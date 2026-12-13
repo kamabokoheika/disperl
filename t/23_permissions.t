@@ -31,7 +31,11 @@ is permission_bits('VIEW_CHANNEL', 1), $VIEW_CHANNEL | 1, 'names and numbers mix
 is permission_bits(), 0, 'no arguments is 0';
 is permission_bits(undef), 0, 'undef is ignored';
 
-is permission_bits('BYPASS_SLOWMODE'), 1 << 52, 'highest bit is exact';
+is permission_bits('BYPASS_SLOWMODE'), '4503599627370496', 'highest bit is exact';
+is permission_bits('9223372036854775808', 'VIEW_CHANNEL'), '9223372036854776832',
+    'numeric high bits survive mixing with known permissions';
+is_deeply [permission_names('4503603922337793')],
+    [qw(CREATE_INSTANT_INVITE REQUEST_TO_SPEAK BYPASS_SLOWMODE)], 'bits 0, 32 and 52';
 
 eval { permission_bits('NOT_A_PERMISSION') };
 like $@, qr/Unknown permission: NOT_A_PERMISSION/, 'unknown name dies';
@@ -69,8 +73,9 @@ is $map->{BYPASS_SLOWMODE}, 52, 'map includes newer permissions';
 
 subtest 'all_permissions' => sub {
     my $all = all_permissions();
-    ok $all & (1 << 3), 'includes ADMINISTRATOR';
-    ok $all & (1 << 52), 'includes the highest bit';
+    my %has = map { $_ => 1 } permission_names($all);
+    ok $has{ADMINISTRATOR}, 'includes ADMINISTRATOR';
+    ok $has{BYPASS_SLOWMODE}, 'includes the highest bit';
     is scalar(permission_names($all)), scalar(keys %$map),
         'contains every known permission';
 };
@@ -108,6 +113,20 @@ subtest 'guild_permissions' => sub {
 
     eval { guild_permissions($guild, 'x') };
     like $@, qr/member must be a hash reference/, 'member hash required';
+};
+
+subtest 'high permission overwrites' => sub {
+    my $guild = {id => '1', roles => [
+        {id => '1', permissions => '4503599627370497'},
+        {id => '2', permissions => '4294967296'},
+    ]};
+    my $member = {user_id => '3', roles => ['2']};
+    is guild_permissions($guild, $member), '4503603922337793', 'combine high and low roles';
+    is channel_permissions($guild, $member, {permission_overwrites => [
+        {id => '1', type => 0, deny => '4503599627370496'},
+        {id => '2', type => 0, allow => '4503599627370496'},
+        {id => '3', type => 1, deny => '4294967296'},
+    ]}), '4503599627370497', 'combine role and member overwrites';
 };
 
 subtest 'channel_permissions' => sub {

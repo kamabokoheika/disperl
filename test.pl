@@ -15,6 +15,7 @@ use POSIX qw(strftime);
 use Time::HiRes qw(time);
 use JSON::PP;
 use Disperl::Config qw(load_dotenv);
+use Disperl::UInt64 qw(u64_be);
 use Disperl::Client;
 use Disperl::Components qw(action_row button label modal text_input);
 use Disperl::Gateway;
@@ -149,7 +150,8 @@ sub _api_fail {
 sub _snowflake_time {
     my ($id) = @_;
     return undef unless defined $id && $id =~ /^\d+$/;
-    return (($id >> 22) + 1420070400000) / 1000;
+    my ($hi, $lo) = unpack('NN', u64_be($id));
+    return ($hi * 1024 + ($lo >> 22) + 1420070400000) / 1000;
 }
 
 sub _format_time {
@@ -820,7 +822,8 @@ sub cmd_check {
     # チャンネルでの実効権限を手元で計算する（API 呼び出しは増やさない）
     my @needed  = qw(VIEW_CHANNEL SEND_MESSAGES EMBED_LINKS ATTACH_FILES READ_MESSAGE_HISTORY);
     my $bits    = channel_permissions($guild, $member, $ch);
-    my @missing = grep { !($bits & permission_bits($_)) } @needed;
+    my %has = map { $_ => 1 } permission_names($bits);
+    my @missing = grep { !$has{$_} } @needed;
 
     if (@missing) {
         out "権限 NG: 不足 @missing\n";
@@ -828,10 +831,10 @@ sub cmd_check {
     }
 
     my @extra;
-    push @extra, 'メッセージ管理' if $bits & permission_bits('MANAGE_MESSAGES');
-    push @extra, 'ピン留め'       if $bits & permission_bits('PIN_MESSAGES');
-    push @extra, '投票'           if $bits & permission_bits('SEND_POLLS');
-    push @extra, 'スレッド作成'   if $bits & permission_bits('CREATE_PUBLIC_THREADS');
+    push @extra, 'メッセージ管理' if $has{MANAGE_MESSAGES};
+    push @extra, 'ピン留め'       if $has{PIN_MESSAGES};
+    push @extra, '投票'           if $has{SEND_POLLS};
+    push @extra, 'スレッド作成'   if $has{CREATE_PUBLIC_THREADS};
 
     out '権限 OK: ' . join(', ', @needed) . "\n";
     out '（追加で可: ' . join(', ', @extra) . "）\n" if @extra;
@@ -3898,7 +3901,7 @@ sub cmd_permissions {
     }
 
     my $bits = permission_bits(@$pos);
-    out sprintf "%s (%d)\n", $bits, $bits;
+    out sprintf "%s (%s)\n", $bits, $bits;
     return 0;
 }
 
@@ -4426,7 +4429,7 @@ sub cmd_member_perms {
     }
 
     my @names = permission_names($bits);
-    out sprintf "%s での実効権限 (%d)\n", $label, $bits;
+    out sprintf "%s での実効権限 (%s)\n", $label, $bits;
     out "$_\n" for @names;
     out "(なし)\n" unless @names;
     return 0;

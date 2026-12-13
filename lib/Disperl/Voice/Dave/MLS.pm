@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
+use Disperl::UInt64 qw(read_u64_be);
 use Digest::SHA qw(sha256);
 
 use Disperl::Voice::Dave::TLS qw(
@@ -172,12 +173,12 @@ sub decode_credential {
 
 sub user_id_identity {
     my ($user_id) = @_;
-    return pack 'Q>', $user_id;
+    return tls_u64($user_id);
 }
 
 sub identity_user_id {
     my ($identity) = @_;
-    return unpack 'Q>', $identity if length($identity) == 8;
+    return read_u64_be($identity) if length($identity) == 8;
     return undef;
 }
 
@@ -255,7 +256,7 @@ sub _leaf_common {
 
     if ($source == LEAF_SOURCE_KEY_PACKAGE) {
         $out .= tls_u64($node->{lifetime}{not_before} // 0)
-              . tls_u64($node->{lifetime}{not_after}  // 18446744073709551615);
+              . tls_u64($node->{lifetime}{not_after}  // '18446744073709551615');
     } elsif ($source == LEAF_SOURCE_COMMIT) {
         $out .= tls_opaqueV($node->{parent_hash} // '');
     }

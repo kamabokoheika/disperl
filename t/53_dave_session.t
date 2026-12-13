@@ -110,7 +110,7 @@ use Disperl::Voice::Dave::Util qw(uleb128_encode uleb128_decode);
 # ---- MLS の KeyPackage と署名 ----
 {
     my $sess = Disperl::Voice::Dave::MLSState->new(
-        user_id       => 123456789012345678,
+        user_id       => '123456789012345678',
         signing_key   => 'c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721',
         signature_pub => '',
         hpke_priv     => 'c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721',

@@ -1,11 +1,11 @@
 package Disperl::Voice::Dave::AesGcm;
 use strict;
 use warnings;
-use Config;
+use Disperl::UInt64 qw(NATIVE_U64 add_u32);
 
 # 整数が 64bit 未満の Perl（32bit ビルド）では GHASH を 32bit 語 4 つで計算する。
 # DISPERL_FORCE_32BIT=1 で強制できる（テスト用）。
-my $WIDE = ($Config{ivsize} >= 8 && !$ENV{DISPERL_FORCE_32BIT}) ? 1 : 0;
+my $WIDE = NATIVE_U64;
 
 our $VERSION = '0.2.0';
 
@@ -144,7 +144,7 @@ my $CTR_ROUND1 = '
     my $p2 = $T0[$c2 >> 24] ^ $T2[($c0 >> 8) & 255] ^ $T3[$c1 & 255] ^ $k6;
     my $p3 = $T1[($c0 >> 16) & 255] ^ $T2[($c1 >> 8) & 255] ^ $T3[$c2 & 255] ^ $k7;
     my ($q0, $q1, $q2, $q3);
-    my $hi = -1;';
+    my $hi = -16777216;';  # 32bit の算術右シフトでは 0xffffffxx >> 8 が -1 になる
 my $CTR_LOOP_HEAD = '
         $ctr = ($ctr + 1) & 0xffffffff;
         $s3 = $ctr ^ $k3;
@@ -254,7 +254,7 @@ sub _ctr_xor {
     my $blocks = ($len + 15) >> 4;
     # 暗号化ではタグ用 E(J0) も同時に生成。復号は認証後、inc32(J0) から。
     if ($mask) { ++$blocks }
-    else { $ctr = ($ctr + 1) & 0xffffffff }
+    else { $ctr = add_u32($ctr, 1) }
     my $ks = '';
     while ($blocks > 0) {
         my $w = 8;
@@ -266,13 +266,13 @@ sub _ctr_xor {
             push @last, substr($low_bytes, $ctr & 255, $w);
         } else {
             # 下位バイトが桁上がりするバッチのみ、カウンタ全体を転置する。
-            my $all = pack('N*', map { ($ctr + $_) & 0xffffffff } 0 .. $w - 1);
+            my $all = pack('N*', map { add_u32($ctr, $_) } 0 .. $w - 1);
             @last = map { my $r = $_; join '', map { substr($all, 4*$_ + $r, 1) } 0 .. $w - 1 } 0 .. 3;
         }
         $ks .= _aes_rows($k, $w, $row_order{$w}, map {
             ($n[$_] x $w) . ($n[$_+4] x $w) . ($n[$_+8] x $w) . $last[$_]
         } 0 .. 3);
-        $ctr = ($ctr + $w) & 0xffffffff;
+        $ctr = add_u32($ctr, $w);
         $blocks -= $w;
     }
     $$mask = substr($ks, 0, 16, '') if $mask;
@@ -283,7 +283,7 @@ sub _ctr_xor {
 
 # GF(2^128) のビット順は NIST SP 800-38D どおり（bit 0 = 先頭バイトの MSB）。
 # 128bit 値は (hi, lo) の 64bit 整数 2 つで持つ。1 ビット右シフト = x 倍（R = 0xe1 || 0^15）。
-my $POLY = 0xe1 << 56;
+my $POLY = $WIDE ? 0xe1 << 56 : 0;
 
 sub _shr1 {
     my ($h, $l) = @_;
@@ -354,7 +354,8 @@ sub _pad16 {
 
 sub _be64 {
     my ($n) = @_;
-    return pack 'NN', int($n / 4294967296), $n % 4294967296;
+    my $hi = int($n / 4294967296);
+    return pack 'NN', $hi, $n - $hi * 4294967296;
 }
 
 sub _ghash_input {

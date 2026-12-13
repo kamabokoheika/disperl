@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use IO::Socket::SSL;
+use Disperl::UInt64 qw(NATIVE_U64 u64_be read_u64_be);
 use IO::Socket::INET;
 use IO::Select;
 use MIME::Base64 qw(encode_base64);
@@ -99,9 +100,7 @@ sub send_frame {
     } elsif ($len <= 0xFFFF) {
         $header = pack 'CCn', $b1, 0x80 | 126, $len;
     } else {
-        my $hi = int($len / 4294967296);
-        my $lo = $len % 4294967296;
-        $header = pack 'CCNN', $b1, 0x80 | 127, $hi, $lo;
+        $header = pack('CC', $b1, 0x80 | 127) . u64_be($len);
     }
 
     my $mask   = _random_bytes(4);
@@ -223,8 +222,10 @@ sub _read_frame {
         $len = unpack 'n', substr($self->{buf}, 0, 2, '');
     } elsif ($len == 127) {
         $self->_need(8, $deadline);
-        my ($hi, $lo) = unpack 'NN', substr($self->{buf}, 0, 8, '');
-        $len = $hi * 4294967296 + $lo;
+        my $raw = substr($self->{buf}, 0, 8, '');
+        die "WebSocket frame too large for this Perl\n"
+            if (ord($raw) & 0x80) || (!NATIVE_U64 && $raw gt pack('NN', 0, 0x7fffffff));
+        $len = read_u64_be($raw);
     }
 
     # 制御フレームは 125 バイトまで（RFC 6455）

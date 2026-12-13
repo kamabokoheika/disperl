@@ -9,6 +9,7 @@ use IO::Socket::INET;
 use IO::Select;
 use Time::HiRes qw(time);
 use Disperl::WebSocket;
+use Disperl::UInt64 qw(add_u32);
 use Disperl::Voice::Crypto qw(aead_xchacha20poly1305_ietf_encrypt);
 
 my $JSON = JSON::PP->new->utf8(1);
@@ -730,8 +731,8 @@ sub _send_opus {
     }
 
     $self->{seq}       = ($self->{seq} + 1) & 0xffff;
-    $self->{timestamp} = ($self->{timestamp} + $TIMESTAMP_INC) & 0xffffffff;
-    $self->{nonce}     = ($self->{nonce} + 1) & 0xffffffff;
+    $self->{timestamp} = add_u32($self->{timestamp}, $TIMESTAMP_INC);
+    $self->{nonce}     = add_u32($self->{nonce}, 1);
     return 1;
 }
 

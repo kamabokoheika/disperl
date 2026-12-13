@@ -1,6 +1,7 @@
 package Disperl::Voice::Ogg;
 use strict;
 use warnings;
+use Disperl::UInt64 qw(read_u64_le);
 
 our $VERSION = '0.2.0';
 
@@ -105,7 +106,7 @@ sub _page {
     return undef if length($buf) < 27;
 
     my ($magic, $ver, $htype, $granule, $serial, $seq, $crc, $nseg) =
-        unpack('a4 C C Q< N N N C', substr($buf, 0, 27));
+        unpack('a4 C C a8 N N N C', substr($buf, 0, 27));
 
     return undef if 27 + $nseg > length($buf);
 
@@ -129,7 +130,7 @@ sub _page {
     substr($self->{buf}, 0, $total, '');
     return {
         header_type => $htype,
-        granule     => $granule,
+        granule     => read_u64_le($granule),
         serial      => $serial,
         seq         => $seq,
         segments    => \@segments,

@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
+use Disperl::UInt64 qw(u64_be read_u64_be);
 our @EXPORT_OK = qw(tls_u8 tls_u16 tls_u32 tls_u64 tls_opaque8 tls_opaque16
                     tls_opaque32 tls_vec8 tls_vec16 tls_vec32
                     tls_varint tls_opaqueV
@@ -19,7 +20,7 @@ our @EXPORT_OK = qw(tls_u8 tls_u16 tls_u32 tls_u64 tls_opaque8 tls_opaque16
 sub tls_u8  { return pack 'C',  $_[0] & 0xff }
 sub tls_u16 { return pack 'n',  $_[0] & 0xffff }
 sub tls_u32 { return pack 'N',  $_[0] & 0xffffffff }
-sub tls_u64 { return pack 'Q>', $_[0] & ~0 }
+sub tls_u64 { return u64_be($_[0]) }
 
 # opaque x<V>: RFC 9420 §1.2 の可変長整数（QUIC varint 風）。
 # 先頭 2 bit が長さのバイト数-1 を表し、最小バイト数で符号化する。
@@ -72,7 +73,7 @@ sub _take {
 sub reader_u8  { return unpack 'C',  $_[0]->_take(1) }
 sub reader_u16 { return unpack 'n',  $_[0]->_take(2) }
 sub reader_u32 { return unpack 'N',  $_[0]->_take(4) }
-sub reader_u64 { return unpack 'Q>', $_[0]->_take(8) }
+sub reader_u64 { return read_u64_be($_[0]->_take(8)) }
 
 sub reader_opaque8  { my $n = $_[0]->reader_u8;  return $_[0]->_take($n) }
 sub reader_opaque16 { my $n = $_[0]->reader_u16; return $_[0]->_take($n) }

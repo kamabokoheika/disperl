@@ -96,6 +96,8 @@ Perl 製の Discord Bot 向けライブラリです。REST API と Gateway（Web
 ## 必要環境
 
 - Perl 5.20 以降（動作確認は Strawberry Perl 5.42.3 / 64bit ポータブル版）
+  - Perl の整数幅に応じて、64bit のネイティブ処理と 32bit の代替処理を自動選択します。64bit Perl でも `DISPERL_FORCE_32BIT=1 prove -Ilib t` で代替処理をテストできます。
+  - Snowflake ID や大きな権限マスクは、精度を失わないよう `'1234567890123456789'` のような **10進文字列** で渡してください。32bit Perl で上位ビットを調べるには `&` ではなく `permission_names` を使います。
 - 依存は最小限で、**基本は core モジュールだけで動きます**
 
 | 使う機能 | 追加で必要なもの | 無い場合の挙動 |

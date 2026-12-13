@@ -21,7 +21,7 @@ sub ogg_page {
     my $nseg = scalar @lacing;
     my $header = 'OggS'
         . pack('CC', 0, $args{type} // 0)     # version, header_type
-        . pack('Q<', $args{granule} // 0)     # granule
+        . pack('V2', $args{granule} // 0, 0)     # granule
         . pack('N', $args{serial} // 1)       # serial
         . pack('N', $args{seq} // 0)          # page seq
         . pack('N', 0)                        # crc（検証しない）
@@ -49,7 +49,7 @@ sub ogg_page {
     my $part2 = 'y' x 10;
     my $header = 'OggS'
         . pack('CC', 0, 0)
-        . pack('Q<', 0)
+        . pack('V2', 0, 0)
         . pack('N', 1)
         . pack('N', 0)
         . pack('N', 0)
@@ -73,7 +73,7 @@ sub ogg_page {
         my ($seg_counts) = @_;
         my $header = 'OggS'
             . pack('CC', 0, 0)
-            . pack('Q<', 0) . pack('N', 1) . pack('N', 0) . pack('N', 0)
+            . pack('V2', 0, 0) . pack('N', 1) . pack('N', 0) . pack('N', 0)
             . pack('C', scalar @$seg_counts)
             . pack('C' . scalar @$seg_counts, @$seg_counts);
         return $header;

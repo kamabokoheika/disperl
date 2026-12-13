@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
+use Disperl::UInt64 qw(u64_le);
 use Digest::SHA qw(sha256 hmac_sha256);
 
 use Disperl::Voice::Dave::Hkdf qw(hkdf_extract hkdf_expand
@@ -161,7 +162,7 @@ sub welcome_keys {
 sub media_key_base_secret {
     my ($exporter_secret, $user_id) = @_;
 
-    my $context = pack 'Q<', $user_id;    # little-endian 64bit
+    my $context = u64_le($user_id);    # little-endian 64bit
     return mls_exporter($exporter_secret, 'Discord Secure Frames v0', $context, 16);
 }
 

@@ -44,6 +44,8 @@ progressing under [`docs/en/`](docs/en/README.md).
 ## Requirements
 
 - Perl 5.20+ (tested with Strawberry Perl 5.42.3, 64-bit portable)
+  - Perl's integer width selects the native 64-bit path or the 32-bit fallback automatically. Test the fallback on a 64-bit build with `DISPERL_FORCE_32BIT=1 prove -Ilib t`.
+  - Pass snowflake IDs and large permission masks as **decimal strings**, e.g. `'1234567890123456789'`, to avoid rounding. On 32-bit Perl, use `permission_names` rather than native `&` to check high bits.
 - Dependencies are minimal — **the basics run on core modules alone**
 
 | Feature | Extra requirement | Behavior when absent |

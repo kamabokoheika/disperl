@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
+use Disperl::UInt64 qw(u64_be read_u64_be);
 our @EXPORT_OK = qw(uleb128_encode uleb128_decode encode_uint16 decode_uint16
                     encode_uint64 decode_uint64 xor_bytes hexd random_bytes);
 
@@ -56,8 +57,8 @@ sub uleb128_decode {
 
 sub encode_uint16 { pack 'n', $_[0] }
 sub decode_uint16 { unpack 'n', substr($_[0], 0, 2) }
-sub encode_uint64 { pack 'Q>', $_[0] }
-sub decode_uint64 { unpack 'Q>', substr($_[0], 0, 8) }
+sub encode_uint64 { u64_be($_[0]) }
+sub decode_uint64 { read_u64_be(substr($_[0], 0, 8)) }
 
 sub xor_bytes {
     my ($a, $b) = @_;

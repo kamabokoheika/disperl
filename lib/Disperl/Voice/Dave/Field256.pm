@@ -5,7 +5,7 @@ use warnings;
 our $VERSION = '0.2.0';
 
 use Exporter 'import';
-use Config;
+use Disperl::UInt64 qw(NATIVE_U64);
 our @EXPORT_OK = qw(fe_from_bytes fe_to_bytes fe_from_int fe_add fe_sub fe_mul fe_sq
                     fe_inv fe_neg fe_is_zero fe_cmp fe_copy fe_p fe_reduce
                     mont_mul mont_sqr to_mont from_mont fe_mul_mont fe_inv_mont make_mont
@@ -19,7 +19,7 @@ our @EXPORT_OK = qw(fe_from_bytes fe_to_bytes fe_from_int fe_add fe_sub fe_mul f
 
 # 整数が 64bit 未満の Perl（32bit ビルド）では、展開した整数コードの代わりに
 # 浮動小数点（2^53 まで厳密）で計算する経路を使う。DISPERL_FORCE_32BIT=1 で強制できる（テスト用）。
-my $FAST = ($Config{ivsize} >= 8 && !$ENV{DISPERL_FORCE_32BIT}) ? 1 : 0;
+my $FAST = NATIVE_U64;
 
 my $BITS = 26;
 my $S    = 10;
