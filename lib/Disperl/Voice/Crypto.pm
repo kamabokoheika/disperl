@@ -15,26 +15,48 @@ our @EXPORT_OK = qw(
 # 依存モジュールなしの XChaCha20-Poly1305 実装。
 # Discord 音声（voice gateway v8 / aead_xchacha20_poly1305_rtpsize）用。
 #
-# - ChaCha20 / HChaCha20: RFC 8439 / draft-irtf-cfrg-xchacha。20 ラウンドを展開した
+# - ChaCha20 / HChaCha20: RFC 8439 / draft-irtf-cfrg-xchacha。ダブルラウンドを展開した
 #   コードを起動時に 1 回だけ組み立てる（per-block の関数呼び出しと配列操作を無くす）
 # - Poly1305: RFC 8439。26bit リム x 5 本で 130bit 算術をやる。ブロック処理も展開済み
 # - すべて pure Perl。CPU はそこそこ使うが 20ms フレームなら十分間に合う
 
 # ---------------------------------------------------------------- ChaCha20 コア
 
+# use integer の積が下位 64bit を保つ環境だけ、乗算で語を複製する。
+# 最上位ビットが立つ積を変数で試す（定数畳み込みを避ける）。
+my $DUP_WORD = do {
+    use integer;
+    my $v = 0x80000001;
+    length(pack('j', 0)) == 8 && !$ENV{DISPERL_FORCE_32BIT}
+        && ((($v * 4294967297) >> 16) & 0xffffffff) == 0x00018000;
+};
+
 # 1 クォーターラウンド（4 ステップ = 加算 → XOR → 回転）。
 # 変数は $x0..$x15 に固定されているので、ループも配列も使わない。
 sub _qr_code {
     my ($a, $b, $c, $d) = @_;
-    return
-        "\$x$a = (\$x$a + \$x$b) & 0xffffffff; \$t = \$x$d ^ \$x$a;"
-      . " \$x$d = ((\$t << 16) | (\$t >> 16)) & 0xffffffff;\n"
-      . "\$x$c = (\$x$c + \$x$d) & 0xffffffff; \$t = \$x$b ^ \$x$c;"
-      . " \$x$b = ((\$t << 12) | (\$t >> 20)) & 0xffffffff;\n"
-      . "\$x$a = (\$x$a + \$x$b) & 0xffffffff; \$t = \$x$d ^ \$x$a;"
-      . " \$x$d = ((\$t << 8) | (\$t >> 24)) & 0xffffffff;\n"
-      . "\$x$c = (\$x$c + \$x$d) & 0xffffffff; \$t = \$x$b ^ \$x$c;"
-      . " \$x$b = ((\$t << 7) | (\$t >> 25)) & 0xffffffff;\n";
+    my $code = '';
+    # 更新した d をそのまま c に加算し、2 ステップを 1 文にまとめる。
+    for my $pair ([16, 12], [8, 7]) {
+        my ($rd, $rb) = @$pair;
+        my $d_expr = _step_code($a, "\$x$b", $d, $rd);
+        $code .= _step_code($c, "($d_expr)", $b, $rb) . ";\n";
+    }
+    return $code;
+}
+
+sub _step_code {
+    my ($i, $addend, $k, $rot) = @_;
+    my $shift = 32 - $rot;
+    if ($DUP_WORD) {
+        # u * (2^32 + 1) = u || u。右シフト後の下位 32bit が ROTL(u, rot)。
+        # 符号拡張は上位にしか影響しない。加算・XOR の下位も上位に依存
+        # しないため、次の乗算直前と最終出力だけマスクすればよい。
+        my $u = "((\$x$k ^ (\$x$i += $addend)) & 0xffffffff)";
+        return "\$x$k = ($u * 4294967297) >> $shift";
+    }
+    my $sum = "(\$x$i = (\$x$i + $addend) & 0xffffffff)";
+    return "\$x$k = (((\$t = \$x$k ^ $sum) << $rot) | (\$t >> $shift)) & 0xffffffff";
 }
 
 # 列ラウンド 4 本 + 対角ラウンド 4 本
@@ -43,8 +65,9 @@ my @QR = ([0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15],
 
 sub _rounds_code {
     my $code = '';
-    $code .= _qr_code(@$_) for (@QR) x 10;    # 20 ラウンド
-    return $code;
+    $code .= _qr_code(@$_) for @QR;
+    # 同じ命令列を再利用し、生成するコードを 1/10 に抑える。
+    return "for (1 .. 10) {\n$code}\n";
 }
 
 # 初期 state（$x0..$x15 へのロード）。$cb はこのブロックのカウンタ。
@@ -62,8 +85,7 @@ my $FINAL_PACK = 'pack("V16", '
 
 # ChaCha20 ブロック関数（RFC 8439 §2.3）。64 バイトを返す。
 eval 'sub chacha20_block {
-    # 32bit 語の加算・回転だけなので use integer で IV 演算に寄せる（値は常に
-    # 0 <= x < 2^63 に収まる。マスクで 32bit に切り詰めてから次へ渡す）
+    # 乗算・シフトをネイティブ整数で行い、出力時に下位 32bit に切り詰める。
     use integer;
     my ($key, $counter, $nonce) = @_;
     die "key must be 32 bytes\n" unless defined $key && length $key == 32;
@@ -128,7 +150,8 @@ eval 'sub hchacha20 {
     $x12 = $n0; $x13 = $n1; $x14 = $n2; $x15 = $n3;
     ' . _rounds_code() . '
     # 初期 state は加算しない。先頭 4 ワードと末尾 4 ワードを LE 直列化して返す
-    return pack("V8", $x0, $x1, $x2, $x3, $x12, $x13, $x14, $x15);
+    return pack("V8", $x0 & 0xffffffff, $x1 & 0xffffffff, $x2 & 0xffffffff, $x3 & 0xffffffff,
+                      $x12 & 0xffffffff, $x13 & 0xffffffff, $x14 & 0xffffffff, $x15 & 0xffffffff);
 } 1' or die $@;
 
 # ---------------------------------------------------------------- Poly1305

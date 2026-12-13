@@ -57,6 +57,25 @@ sub hexd { pack 'H*', $_[0] }
     like $@, qr/tag mismatch/, 'tampered tag rejected';
 }
 
+# CTR 一括処理とテーブル版 GHASH を単ブロック AES とビット版 GHASH で検算。
+{
+    my $key = pack('C*', 0 .. 15);
+    my $rk = Disperl::Voice::Dave::AesGcm::_expand_key($key);
+    my $h = aes128_encrypt_block($rk, "\0" x 16);
+    my $aad = pack('C*', 0x80, 0x78, 0 .. 9);
+    for my $len (48, 49, 112, 113, 200, 256, 497, 1024, 2033, 2049, 4097, 200) {
+        my $iv = pack('N3', 0x80000000, $len, 0xffffffff);
+        my $pt = substr(pack('C*', 0 .. 255) x 17, 0, $len);
+        my ($ct, $tag) = aes128_gcm_encrypt($key, $iv, $pt, $aad);
+        my $stream = join '', map { aes128_encrypt_block($rk, $iv . pack('N', $_ + 1)) }
+                               1 .. (($len + 15) >> 4);
+        is $ct, $pt ^ substr($stream, 0, $len), "CTR batch length $len";
+        my $s = Disperl::Voice::Dave::AesGcm::ghash_data_oneshot($h, $aad, $ct);
+        is $tag, $s ^ aes128_encrypt_block($rk, $iv . pack('N', 1)), "GHASH length $len";
+        is aes128_gcm_decrypt($key, $iv, $ct, $aad, $tag), $pt, "GCM decrypt length $len";
+    }
+}
+
 # ---- HKDF (RFC 5869 test case 1) ----
 {
     my $ikm  = hexd('0b' x 22);

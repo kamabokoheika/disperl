@@ -14,7 +14,7 @@ our @EXPORT_OK = qw(aes128_gcm_encrypt aes128_gcm_decrypt aes128_gcm_encrypt_one
                     aes128_gcm_decrypt_oneshot aes128_encrypt_block);
 
 # 依存モジュールなしの AES-128-GCM（DAVE のメディア暗号）。
-# - AES-128: T テーブル方式
+# - AES-128: 単ブロックは T テーブル、CTR は行ごとのバイト列で一括処理
 # - GCM:     GHASH はキーごとに事前計算したテーブル（メディアキーはキャッシュ）
 #            HPKE など単発の鍵にはビットごとの oneshot 版を使う
 
@@ -135,25 +135,36 @@ eval 'sub aes128_encrypt_block {
 # CTR: ブロックごとにキーストリームを組み立て、最後に平文と 1 回だけ XOR する。
 # カウンタブロックは下位 4 バイトしか変わらないので、
 #   - 第 1 ラウンドのうちカウンタに依存しない項は事前計算（$p0..$p3）
-#   - カウンタの上位 3 バイトに依存する項は 256 ブロックごとにだけ再計算（$q1..$q3）
+#   - カウンタの上位 3 バイトに依存する項は 256 ブロックごとにだけ再計算（$t1..$t3）
+#   - 同じ区間内で第 1 ラウンドの出力のうち変わるのは t0 だけ。
+#     第 2 ラウンドも t1..t3 由来の 3 項と鍵を列ごとにまとめておく。
 my $CTR_ROUND1 = '
     my $p0 = $T0[$c0 >> 24] ^ $T1[($c1 >> 16) & 255] ^ $T2[($c2 >> 8) & 255] ^ $k4;
     my $p1 = $T0[$c1 >> 24] ^ $T1[($c2 >> 16) & 255] ^ $T3[$c0 & 255] ^ $k5;
     my $p2 = $T0[$c2 >> 24] ^ $T2[($c0 >> 8) & 255] ^ $T3[$c1 & 255] ^ $k6;
     my $p3 = $T1[($c0 >> 16) & 255] ^ $T2[($c1 >> 8) & 255] ^ $T3[$c2 & 255] ^ $k7;
-    my ($q1, $q2, $q3, $hi) = (0, 0, 0, -1);';
+    my ($q0, $q1, $q2, $q3);
+    my $hi = -1;';
 my $CTR_LOOP_HEAD = '
         $ctr = ($ctr + 1) & 0xffffffff;
         $s3 = $ctr ^ $k3;
         if (($ctr >> 8) != $hi) {
             $hi = $ctr >> 8;
-            $q1 = $p1 ^ $T2[($s3 >> 8) & 255];
-            $q2 = $p2 ^ $T1[($s3 >> 16) & 255];
-            $q3 = $p3 ^ $T0[$s3 >> 24];
+            $t1 = $p1 ^ $T2[($s3 >> 8) & 255];
+            $t2 = $p2 ^ $T1[($s3 >> 16) & 255];
+            $t3 = $p3 ^ $T0[$s3 >> 24];
+            $q0 = $T1[($t1 >> 16) & 255] ^ $T2[($t2 >> 8) & 255] ^ $T3[$t3 & 255] ^ $k8;
+            $q1 = $T0[$t1 >> 24] ^ $T1[($t2 >> 16) & 255] ^ $T2[($t3 >> 8) & 255] ^ $k9;
+            $q2 = $T0[$t2 >> 24] ^ $T1[($t3 >> 16) & 255] ^ $T3[$t1 & 255] ^ $k10;
+            $q3 = $T0[$t3 >> 24] ^ $T2[($t1 >> 8) & 255] ^ $T3[$t2 & 255] ^ $k11;
         }
-        $t0 = $p0 ^ $T3[$s3 & 255]; $t1 = $q1; $t2 = $q2; $t3 = $q3;';
+        $t0 = $p0 ^ $T3[$s3 & 255];
+        $s0 = $q0 ^ $T0[$t0 >> 24];
+        $s1 = $q1 ^ $T3[$t0 & 255];
+        $s2 = $q2 ^ $T2[($t0 >> 8) & 255];
+        $s3 = $q3 ^ $T1[($t0 >> 16) & 255];';
 
-eval 'sub _ctr_xor {
+eval 'sub _ctr_scalar {
     use integer;    # aes128_encrypt_block と同じ理由（値は 32bit にマスク済み）
     ' . $KEYS . '
     my ($j0, $data) = @_[1, 2];
@@ -168,13 +179,105 @@ eval 'sub _ctr_xor {
     for (my $i = 0; $i < $nblk; $i++) {
         # SP 800-38D: データの最初のカウンタブロックは inc32(J0)
         ' . $CTR_LOOP_HEAD . '
-        ' . _rounds_code(2) . '
+        ' . _rounds_code(3) . '
         $ks .= pack("N4", $o0, $o1, $o2, $o3);
     }
     # 末尾の半端はキーストリーム側で切る（XOR は 1 回で済ませる）
     substr($ks, $len) = "" if length($ks) > $len;
     return $data ^ $ks;
 } 1' or die $@;
+
+# CTR の複数ブロックを並列に扱う。行 r は列 c ごとに w ブロック分を並べた
+# 4*w バイトの文字列。位置 c*w+i がブロック i の AES 状態 [r,c] に対応する。
+# tr/// は定数表だけから生成し、鍵・入力データをコードに埋め込まない。
+sub _byte_map {
+    return 'tr/\\x00-\\xff/' . join('', map { sprintf '\\x%02x', $_ } @_) . '/';
+}
+my $sub_bytes = _byte_map(@SBOX);
+my $mul2 = _byte_map(map { _xtime($_) } 0 .. 255);
+my $shift_rows = '
+    $a =~ ' . $sub_bytes . '; $b =~ ' . $sub_bytes . ';
+    $c =~ ' . $sub_bytes . '; $d =~ ' . $sub_bytes . ';
+    $b .= substr($b, 0, $w, "");
+    $c .= substr($c, 0, 2*$w, "");
+    $d .= substr($d, 0, 3*$w, "");';
+
+eval 'sub _aes_rows {
+    my ($k, $w, $order, $a, $b, $c, $d) = @_;
+    $a ^= $k->[0]; $b ^= $k->[1]; $c ^= $k->[2]; $d ^= $k->[3];
+    for (my $r = 4; $r < 40; $r += 4) {
+        ' . $shift_rows . '
+        # MixColumns: a の出力 = a XOR (a XOR b XOR c XOR d) XOR 2*(a XOR b)。
+        my $t = $a ^ $b ^ $c ^ $d;
+        my $ab = $a ^ $b; $ab =~ ' . $mul2 . ';
+        my $bc = $b ^ $c; $bc =~ ' . $mul2 . ';
+        my $cd = $c ^ $d; $cd =~ ' . $mul2 . ';
+        my $da = $d ^ $a; $da =~ ' . $mul2 . ';
+        $a ^= $ab ^ $t ^ $k->[$r];
+        $b ^= $bc ^ $t ^ $k->[$r+1];
+        $c ^= $cd ^ $t ^ $k->[$r+2];
+        $d ^= $da ^ $t ^ $k->[$r+3];
+    }
+    ' . $shift_rows . '
+    my @bytes = unpack("C*", ($a ^ $k->[40]) . ($b ^ $k->[41])
+                            . ($c ^ $k->[42]) . ($d ^ $k->[43]));
+    return pack("C*", @bytes[@$order]);
+} 1' or die $@;
+
+# w は 8,16,32,64,128 のみ。鍵は既存の GCM コンテキストと同時に破棄する。
+my %row_order;
+sub _row_keys {
+    my ($rk, $w) = @_;
+    $row_order{$w} //= [map {
+        my $i = $_;
+        map { (($_ & 3) * 4 + ($_ >> 2)) * $w + $i } 0 .. 15
+    } 0 .. $w - 1];
+    my @k = unpack('a1' x 176, pack('N44', @$rk));
+    return [map {
+        my $i = ($_ >> 2) * 16 + ($_ & 3);
+        ($k[$i] x $w) . ($k[$i+4] x $w) . ($k[$i+8] x $w) . ($k[$i+12] x $w)
+    } 0 .. 43];
+}
+
+my $low_bytes = pack('C*', 0 .. 255);
+sub _ctr_xor {
+    my ($rk, $j0, $data, $cache, $mask) = @_;
+    my $len = length $data;
+    # 短い入力は従来の単ブロック処理の方が安い。
+    if ($len <= 48 || length($j0) != 16) {
+        $$mask = aes128_encrypt_block($rk, $j0) if $mask;
+        return _ctr_scalar($rk, $j0, $data);
+    }
+    $cache //= {};
+    my @n = unpack('a1' x 12, $j0);
+    my $ctr = unpack('N', substr($j0, 12));
+    my $blocks = ($len + 15) >> 4;
+    # 暗号化ではタグ用 E(J0) も同時に生成。復号は認証後、inc32(J0) から。
+    if ($mask) { ++$blocks }
+    else { $ctr = ($ctr + 1) & 0xffffffff }
+    my $ks = '';
+    while ($blocks > 0) {
+        my $w = 8;
+        $w *= 2 while $w < $blocks && $w < 128;
+        my $k = $cache->{$w} //= _row_keys($rk, $w);
+        my @last;
+        if (($ctr & 255) + $w <= 256) {
+            @last = map { $_ x $w } unpack('a1a1a1', pack('N', $ctr));
+            push @last, substr($low_bytes, $ctr & 255, $w);
+        } else {
+            # 下位バイトが桁上がりするバッチのみ、カウンタ全体を転置する。
+            my $all = pack('N*', map { ($ctr + $_) & 0xffffffff } 0 .. $w - 1);
+            @last = map { my $r = $_; join '', map { substr($all, 4*$_ + $r, 1) } 0 .. $w - 1 } 0 .. 3;
+        }
+        $ks .= _aes_rows($k, $w, $row_order{$w}, map {
+            ($n[$_] x $w) . ($n[$_+4] x $w) . ($n[$_+8] x $w) . $last[$_]
+        } 0 .. 3);
+        $ctr = ($ctr + $w) & 0xffffffff;
+        $blocks -= $w;
+    }
+    $$mask = substr($ks, 0, 16, '') if $mask;
+    return $data ^ substr($ks, 0, $len);
+}
 
 # ---------------------------------------------------------------- GHASH
 
@@ -189,14 +292,6 @@ sub _shr1 {
     $h >>= 1;
     $h ^= $POLY if $c;
     return ($h, $l);
-}
-
-# 8 ビット右シフト時の約分（lo の下位 8 ビット c → hi に XOR する値）
-my @R8;
-for my $c (0 .. 255) {
-    my ($h, $l) = (0, $c);
-    ($h, $l) = _shr1($h, $l) for 1 .. 8;
-    $R8[$c] = $h;
 }
 
 # ビットごとの GF(2^128) 乗算（oneshot 用）
@@ -216,99 +311,39 @@ sub _gf_mul {
     return pack 'Q>2', $zh, $zl;
 }
 
-my %LOWBIT_IDX = (128 => 0, 64 => 1, 32 => 2, 16 => 3, 8 => 4, 4 => 5, 2 => 6, 1 => 7);
-
-# キーごとの GHASH テーブル。要素 (j, b) = (b·H)·x^(8j) を 16 行 x 256 の
-# [hi行の配列 x 16, lo行の配列 x 16] で返す。
-#
-# 1 行（256 エントリ）は「最小セットビットで分解した XOR」で埋める:
-#   T[j][b] = T[j][b ^ lsb(b)] ^ (T[j-1][lsb(b)] >> 8)
-# (x^8 倍は GF(2) 上の線形写像なので、分解したままシフトできる)
-# 255 エントリ x 15 行 = 3825 回のループになるので、添字計算ごと展開した
-# コードを 1 度だけ組み立てる（鍵 1 個あたり 17ms → 6ms）。
-my (@FILL_H, @FILL_L);
-for my $b (1 .. 255) {
-    my $v = $b & -$b;
-    my $i = $LOWBIT_IDX{$v};
-    push @FILL_H, "\$dh->[$b] = \$dh->[" . ($b ^ $v) . "] ^ \$sh$i;";
-    push @FILL_L, "\$dl->[$b] = \$dl->[" . ($b ^ $v) . "] ^ \$sl$i;";
-}
-eval 'sub _ghash_fill_row {
-    # XOR だけなので use integer で IV 演算に寄せる（値は符号付き IV になるが
-    # ビット列は同じ。消費側も XOR と pack "Q>" だけなので影響しない）
-    use integer;
-    my ($dh, $dl, $shr, $slr) = @_;
-    my ($sh0, $sh1, $sh2, $sh3, $sh4, $sh5, $sh6, $sh7) = @$shr;
-    my ($sl0, $sl1, $sl2, $sl3, $sl4, $sl5, $sl6, $sl7) = @$slr;
-    $dh->[0] = 0;
-    $dl->[0] = 0;
-    ' . join("\n    ", @FILL_H) . '
-    ' . join("\n    ", @FILL_L) . '
-} 1' or die $@;
-
+# 16 バイトの文字列のまま XOR し、各バイト位置の表引きは 1 回で済ませる。
 sub ghash_tables {
     my ($hstr) = @_;
-    my ($vh, $vl) = unpack 'Q>2', $hstr;
-
-    # 行 0 の種: H·x^i（添字 i = 最小セットビットの指数、値 128 >> i に対応）
-    my (@bh, @bl);
-    for my $i (0 .. 7) {
-        push @bh, $vh;
-        push @bl, $vl;
-        ($vh, $vl) = _shr1($vh, $vl);
-    }
-
-    my (@th, @tl);
-    for my $j (0 .. 15) {
-        my (@sh, @sl);
-        if ($j == 0) {
-            @sh = @bh;
-            @sl = @bl;
+    my $fmt = $WIDE ? 'Q>2' : 'N4';
+    my @v = unpack($fmt, $hstr);
+    my @rows;
+    for (1 .. 16) {
+        my @basis;
+        for (1 .. 8) {
+            push @basis, pack($fmt, @v);
+            @v = _shr1(@v);
         }
-        else {
-            # 前の行の 1 ビット分を 8 ビット右シフト（= x^8 倍）して種にする
-            for my $i (0 .. 7) {
-                my $v = 128 >> $i;    # 1 ビットだけ立った値
-                my $h = $th[ $j - 1 ][$v];
-                my $l = $tl[ $j - 1 ][$v];
-                $sl[$i] = ($l >> 8) | (($h & 255) << 56);
-                $sh[$i] = ($h >> 8) ^ $R8[ $l & 255 ];
-            }
+        # 下位ビットから組み立てる。既存の 2^i 個すべてに次の基底を
+        # XOR した列を追加すれば、添字 2^i .. 2^(i+1)-1 が一括で埋まる。
+        my $row = "\0" x 16;
+        for my $i (0 .. 7) {
+            $row .= $row ^ ($basis[7 - $i] x (1 << $i));
         }
-        _ghash_fill_row($th[$j] = [], $tl[$j] = [], \@sh, \@sl);
+        push @rows, [unpack('(a16)*', $row)];
     }
-    return [ \@th, \@tl ];
+    return \@rows;
 }
 
-# 16 バイトごとに Y = (Y ^ X)·H。バイト位置ごとの添字は 1 回だけ計算し、
-# 16 回 x 2（hi/lo）のテーブル引きを展開済みコードで行う。
-my (@idx, @thx, @tlx);
-for my $j (0 .. 15) {
-    my $v  = $j < 8 ? '$h' : '$l';
-    my $sh = 56 - 8 * ($j % 8);
-    my $ix = $sh == 0 ? "($v & 255)" : $sh == 56 ? "($v >> 56)" : "(($v >> $sh) & 255)";
-    push @idx, "my \$i$j = $ix;";
-    push @thx, "\$a$j\->[\$i$j]";
-    push @tlx, "\$b$j\->[\$i$j]";
-}
+# Y = (Y XOR X)·H。全 128bit を一括で扱うため整数幅に依存しない。
 eval 'sub _ghash_blocks {
-    # 64bit 値を XOR するだけ。unpack "Q>" の値は IV を超えることがあるが、
-    # use integer でも符号付きとして同じビット列のまま XOR され、pack "Q>" で戻る
-    use integer;
-    my ($th, $tl, $data) = @_;
-    my (' . join(',', map { "\$a$_" } 0 .. 15) . ') = @$th;
-    my (' . join(',', map { "\$b$_" } 0 .. 15) . ') = @$tl;
-    my @q = unpack("Q>*", $data);
-    my $n = @q;
-    my ($yh, $yl) = (0, 0);
-    for (my $i = 0; $i < $n; $i += 2) {
-        my $h = $yh ^ $q[$i];
-        my $l = $yl ^ $q[$i + 1];
-        ' . join("\n        ", @idx) . '
-        $yh = ' . join(' ^ ', @thx) . ';
-        $yl = ' . join(' ^ ', @tlx) . ';
+    my ($tables, $data) = @_;
+    my (' . join(',', map { "\$a$_" } 0 .. 15) . ') = @$tables;
+    my $y = "\0" x 16;
+    for (my $i = 0; $i < length($data); $i += 16) {
+        my (' . join(',', map { "\$i$_" } 0 .. 15) . ') = unpack("C16", $y ^ substr($data, $i, 16));
+        $y = ' . join(' ^ ', map { "\$a$_\->[\$i$_]" } 0 .. 15) . ';
     }
-    return ($yh, $yl);
+    return $y;
 } 1' or die $@;
 
 sub _pad16 {
@@ -322,8 +357,6 @@ sub _be64 {
     return pack 'NN', int($n / 4294967296), $n % 4294967296;
 }
 
-sub _ghash_pack { return $WIDE ? pack('Q>2', @_) : pack('N4', @_) }
-
 sub _ghash_input {
     my ($aad, $ct) = @_;
     my $alen = length $aad;
@@ -336,7 +369,7 @@ sub _ghash_input {
 
 sub ghash_data {
     my ($tables, $aad, $ct) = @_;
-    return _ghash_pack(_ghash_blocks($tables->[0], $tables->[1], _ghash_input($aad, $ct)));
+    return _ghash_blocks($tables, _ghash_input($aad, $ct));
 }
 
 sub ghash_data_oneshot {
@@ -351,13 +384,12 @@ sub ghash_data_oneshot {
 
 # ---------------------------------------------------------------- GHASH（32bit 整数用）
 
-# 128bit 値を 32bit 語 4 つ (w0 が上位) で持つ版。テーブルは [[T0,T1],[T2,T3]] の形で返し、
-# 64bit 版と同じ呼び出し形 (_ghash_blocks($tables->[0], $tables->[1], $data)) で使える。
+# 基底の生成とビット単位の乗算のみ、32bit 語 4 つ (w0 が上位) に切り替える。
 unless ($WIDE) {
     no warnings 'redefine';
     my $POLY32 = 0xe1000000;
 
-    my $shr1 = sub {
+    *_shr1 = sub {
         my ($w0, $w1, $w2, $w3) = @_;
         my $c = $w3 & 1;
         $w3 = ($w3 >> 1) | (($w2 & 1) << 31);
@@ -368,14 +400,6 @@ unless ($WIDE) {
         return ($w0, $w1, $w2, $w3);
     };
 
-    # 8 ビット右シフト時の約分（最下位バイト c → w0 に XOR する値）
-    my @R8_32;
-    for my $c (0 .. 255) {
-        my @v = (0, 0, 0, $c);
-        @v = $shr1->(@v) for 1 .. 8;
-        $R8_32[$c] = $v[0];
-    }
-
     *_gf_mul = sub {
         my ($x, $y) = @_;
         my @x = unpack 'N4', $x;
@@ -385,83 +409,17 @@ unless ($WIDE) {
             if (($x[$i >> 5] >> (31 - ($i & 31))) & 1) {
                 $z[$_] ^= $v[$_] for 0 .. 3;
             }
-            @v = $shr1->(@v);
+            @v = _shr1(@v);
         }
         return pack 'N4', @z;
     };
 
-    *ghash_tables = sub {
-        my ($hstr) = @_;
-        my @v = unpack 'N4', $hstr;
-
-        my @base;    # H·x^i (i = 0..7)
-        for my $i (0 .. 7) {
-            push @base, [@v];
-            @v = $shr1->(@v);
-        }
-
-        my @t = ([], [], [], []);    # $t[$word][$j*256 + $b]
-        $t[$_][0] = 0 for 0 .. 3;
-        for my $b (1 .. 255) {
-            my $low = $b & -$b;
-            my $bs  = $base[ $LOWBIT_IDX{$low} ];
-            $t[$_][$b] = $t[$_][$b ^ $low] ^ $bs->[$_] for 0 .. 3;
-        }
-        for my $j (1 .. 15) {
-            my ($o, $p) = ($j * 256, ($j - 1) * 256);
-            for my $b (0 .. 255) {
-                my ($w0, $w1, $w2, $w3) = ($t[0][$p + $b], $t[1][$p + $b], $t[2][$p + $b], $t[3][$p + $b]);
-                $t[3][$o + $b] = ($w3 >> 8) | (($w2 & 255) << 24);
-                $t[2][$o + $b] = ($w2 >> 8) | (($w1 & 255) << 24);
-                $t[1][$o + $b] = ($w1 >> 8) | (($w0 & 255) << 24);
-                $t[0][$o + $b] = ($w0 >> 8) ^ $R8_32[$w3 & 255];
-            }
-        }
-        my @out = map {
-            my $tk = $_;
-            [ map { [ @{$tk}[$_ * 256 .. $_ * 256 + 255] ] } 0 .. 15 ];
-        } @t;
-        return [ [ @out[0, 1] ], [ @out[2, 3] ] ];
-    };
-
-    my (@idx, @out);
-    for my $j (0 .. 15) {
-        my $w  = $j >> 2;
-        my $sh = 24 - 8 * ($j % 4);
-        my $ix = $sh == 0 ? "(\$w$w & 255)" : $sh == 24 ? "(\$w$w >> 24)" : "((\$w$w >> $sh) & 255)";
-        push @idx, "my \$i$j = $ix;";
-    }
-    for my $k (0 .. 3) {
-        push @out, "\$y$k = " . join(' ^ ', map { "\$p${k}_$_\->[\$i$_]" } 0 .. 15) . ';';
-    }
-    my $code = 'sub {
-        use integer;    # 32bit 語の XOR のみ
-        my ($ta, $tb, $data) = @_;
-        my ($T0, $T1) = @$ta;
-        my ($T2, $T3) = @$tb;
-        ' . join("\n        ", map { my $k = $_;
-            'my (' . join(',', map { "\$p${k}_$_" } 0 .. 15) . ") = \@\$T$k;" } 0 .. 3) . '
-        my @q = unpack("N*", $data);
-        my $n = @q;
-        my ($y0, $y1, $y2, $y3) = (0, 0, 0, 0);
-        for (my $i = 0; $i < $n; $i += 4) {
-            my $w0 = $y0 ^ $q[$i];
-            my $w1 = $y1 ^ $q[$i + 1];
-            my $w2 = $y2 ^ $q[$i + 2];
-            my $w3 = $y3 ^ $q[$i + 3];
-            ' . join("\n            ", @idx) . '
-            ' . join("\n            ", @out) . '
-        }
-        return ($y0, $y1, $y2, $y3);
-    }';
-    *_ghash_blocks = eval $code or die "ghash32: $@";
 }
 
 # ---------------------------------------------------------------- GCM seal / open
 
 # メディアキーなど繰り返し使う鍵用。ラウンド鍵と GHASH テーブルを鍵ごとに
-# キャッシュする（メモリのみ）。1 鍵あたり約 240KB なので上限は控えめに。
-# 話者が上限を超えると作り直し（約 5ms）が走るので、同時発話者数より大きく取る。
+# キャッシュする（メモリのみ）。行形式の鍵もこの上限に従う。
 our $CTX_CACHE_MAX = 32;
 
 my %CTX;
@@ -474,7 +432,7 @@ sub _ctx_for {
 
     my $rk = _expand_key($key);
     my $t  = ghash_tables(aes128_encrypt_block($rk, "\x00" x 16));
-    $ctx = $CTX{$key} = [$rk, $t->[0], $t->[1]];
+    $ctx = $CTX{$key} = [$rk, $t, {}];
     push @CTX_LRU, $key;
     delete $CTX{ shift @CTX_LRU } while @CTX_LRU > $CTX_CACHE_MAX;
     return $ctx;
@@ -482,8 +440,14 @@ sub _ctx_for {
 
 sub _tag {
     my ($ctx, $j0, $aad, $ct) = @_;
-    my $s = _ghash_pack(_ghash_blocks($ctx->[1], $ctx->[2], _ghash_input($aad, $ct)));
-    return aes128_encrypt_block($ctx->[0], $j0) ^ $s;
+    return aes128_encrypt_block($ctx->[0], $j0) ^ ghash_data($ctx->[1], $aad, $ct);
+}
+
+sub _seal {
+    my ($ctx, $j0, $plaintext, $aad) = @_;
+    my $mask;
+    my $ct = _ctr_xor($ctx->[0], $j0, $plaintext, $ctx->[2], \$mask);
+    return ($ct, $mask ^ ghash_data($ctx->[1], $aad, $ct));
 }
 
 sub aes128_gcm_encrypt {
@@ -493,8 +457,7 @@ sub aes128_gcm_encrypt {
 
     my $ctx = _ctx_for($key);
     my $j0  = $nonce12 . "\x00\x00\x00\x01";
-    my $ct  = _ctr_xor($ctx->[0], $j0, $plaintext);
-    return ($ct, _tag($ctx, $j0, $aad, $ct));
+    return _seal($ctx, $j0, $plaintext, $aad);
 }
 
 sub aes128_gcm_decrypt {
@@ -505,7 +468,7 @@ sub aes128_gcm_decrypt {
     my $ctx = _ctx_for($key);
     my $j0  = $nonce12 . "\x00\x00\x00\x01";
     die "GCM tag mismatch\n" unless _tag($ctx, $j0, $aad, $ct) eq $tag;
-    return _ctr_xor($ctx->[0], $j0, $ct);
+    return _ctr_xor($ctx->[0], $j0, $ct, $ctx->[2]);
 }
 
 # HPKE / DAVE メディアフレーム用。鍵ごとの GHASH テーブルをキャッシュして使う
@@ -517,9 +480,7 @@ sub aes128_gcm_encrypt_oneshot {
 
     my $ctx = _ctx_for($key);
     my $j0  = $nonce12 . "\x00\x00\x00\x01";
-    my $ct  = _ctr_xor($ctx->[0], $j0, $plaintext);
-    my $tag = aes128_encrypt_block($ctx->[0], $j0)
-            ^ _ghash_pack(_ghash_blocks($ctx->[1], $ctx->[2], _ghash_input($aad, $ct)));
+    my ($ct, $tag) = _seal($ctx, $j0, $plaintext, $aad);
 
     return ($ct, substr($tag, 0, $tag_len // 16));
 }
@@ -530,11 +491,10 @@ sub aes128_gcm_decrypt_oneshot {
 
     my $ctx = _ctx_for($key);
     my $j0  = $nonce12 . "\x00\x00\x00\x01";
-    my $s   = aes128_encrypt_block($ctx->[0], $j0)
-            ^ _ghash_pack(_ghash_blocks($ctx->[1], $ctx->[2], _ghash_input($aad, $ct)));
+    my $s = _tag($ctx, $j0, $aad, $ct);
     die "GCM tag mismatch\n" unless substr($s, 0, length $tag) eq $tag;
 
-    return _ctr_xor($ctx->[0], $j0, $ct);
+    return _ctr_xor($ctx->[0], $j0, $ct, $ctx->[2]);
 }
 
 1;
