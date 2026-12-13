@@ -2,7 +2,7 @@ package Disperl::Client;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use HTTP::Tiny;
 use JSON::PP;

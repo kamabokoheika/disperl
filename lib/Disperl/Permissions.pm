@@ -2,7 +2,7 @@ package Disperl::Permissions;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Exporter 'import';
 use Disperl::UInt64 qw(NATIVE_U64 u64_le read_u64_le);

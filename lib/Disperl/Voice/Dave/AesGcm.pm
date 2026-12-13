@@ -7,7 +7,7 @@ use Disperl::UInt64 qw(NATIVE_U64 add_u32);
 # DISPERL_FORCE_32BIT=1 で強制できる（テスト用）。
 my $WIDE = NATIVE_U64;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Exporter 'import';
 our @EXPORT_OK = qw(aes128_gcm_encrypt aes128_gcm_decrypt aes128_gcm_encrypt_oneshot

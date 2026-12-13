@@ -2,7 +2,7 @@ package Disperl::Voice::Dave::Scalar;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Exporter 'import';
 use Disperl::Voice::Dave::Field256 ();

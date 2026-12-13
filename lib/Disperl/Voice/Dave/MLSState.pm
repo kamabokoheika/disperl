@@ -2,7 +2,7 @@ package Disperl::Voice::Dave::MLSState;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Digest::SHA qw(sha256 hmac_sha256);
 use Disperl::UInt64 qw(u64_inc);

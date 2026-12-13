@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use Disperl::UInt64 qw(read_u64_le);
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 # Ogg ページ demuxer（依存モジュールなし）。
 # ffmpeg の libopus 出力（-f ogg）から Opus パケットを取り出す用途。

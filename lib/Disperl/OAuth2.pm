@@ -2,7 +2,7 @@ package Disperl::OAuth2;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Digest::SHA qw(sha256 sha1);
 use Encode ();

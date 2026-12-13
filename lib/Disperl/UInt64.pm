@@ -4,7 +4,7 @@ use warnings;
 use Config;
 use Exporter 'import';
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 our @EXPORT_OK = qw(NATIVE_U64 u64_be u64_le read_u64_be read_u64_le u64_inc u64_cmp add_u32);
 
 # Discord の ID は 10 進文字列のまま受け取る。狭い Perl では NV を経由せず、

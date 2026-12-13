@@ -2,7 +2,7 @@ package Disperl::Voice::Dave::Util;
 use strict;
 use warnings;
 
-our $VERSION = '0.2.0';
+our $VERSION = '0.2.1';
 
 use Exporter 'import';
 use Disperl::UInt64 qw(u64_be read_u64_be);
