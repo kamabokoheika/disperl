@@ -322,7 +322,7 @@ On every disconnect, `run` decides as follows and reconnects.
 - Past `max_reconnects` failures, `run` returns (it does not `die`)
 - Error reconnections use **exponential backoff**: `error_backoff * 2^(failures-1)`, capped at `max_backoff`
 - Generic closes and zombie detection wait **1 second** before resuming (prevents tight reconnect loops)
-- WebSocket mask keys come from `/dev/urandom` → CryptX's `Crypt::PRNG` (hash mix on machines without either)
+- WebSocket mask keys come from `/dev/urandom` → CryptX's `Crypt::PRNG` (SHA-based fallback on machines without either)
 - `reconnect => 0` disables auto reconnection
 - On Resume, the `resume_gateway_url` received in READY is used
 - The first Heartbeat is jittered randomly within `heartbeat_interval`

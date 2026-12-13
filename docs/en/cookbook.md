@@ -300,6 +300,51 @@ $client->defer_interaction($i->{id}, $i->{token}, ephemeral => 1);
 $client->edit_interaction_response($i->{application_id}, $i->{token}, 'done');
 ```
 
+### Send CI notifications through a Webhook
+
+```perl
+$client->execute_webhook($webhook_id, $webhook_token, 'deploy finished', username => 'CI');
+```
+
+### Group commands and buttons behind the Router
+
+```perl
+use Disperl::Commands qw(command option);
+use Disperl::Router;
+
+my @commands = (
+    command(name => 'ping', description => 'Replies with pong'),
+    command(
+        name        => 'echo',
+        description => 'Echoes the given text',
+        options     => [
+            option(name => 'text', description => 'text', type => 'string', required => 1),
+        ],
+    ),
+);
+
+# Register only the diff (omit guild_id for a global command)
+$client->sync_commands($app_id, \@commands, guild_id => $guild_id);
+
+my $router = Disperl::Router->new(client => $client);
+$router->command(ping => sub { $_[0]->reply('pong', ephemeral => 1) });
+$router->command(echo => sub { $_[0]->reply($_[0]->option('text')) });
+
+# Buttons whose custom_id starts with 'vote:'
+$router->component('vote' => sub {
+    my ($ctx) = @_;
+    $ctx->update('vote: ' . $ctx->arg(0));
+}, cooldown => 3);
+
+my $gw = Disperl::Gateway->new(
+    token   => $ENV{DISCORD_TOKEN},
+    intents => [qw(GUILDS)],
+    router  => $router,
+);
+
+$gw->run;
+```
+
 ## Related pages
 
 - [Tutorial](tutorial.md)

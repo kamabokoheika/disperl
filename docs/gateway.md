@@ -321,7 +321,7 @@ my $gw = Disperl::Gateway->new(
 - 失敗が `max_reconnects` を超えると `run` は戻る（`die` はしない）
 - エラー時の再接続待ちは**指数バックオフ**: `error_backoff * 2^(失敗回数-1)`、上限 `max_backoff`
 - 汎用クローズとゾンビ検出は **1 秒待ってから** Resume（即時再接続の繰り返しを防ぐ）
-- WebSocket のマスクキーは `/dev/urandom` → `Crypt::URandom` の順で確保（無い環境はハッシュ混合）
+- WebSocket のマスクキーは `/dev/urandom` → `Crypt::PRNG` の順で確保（無い環境は SHA ベースのフォールバック）
 - `reconnect => 0` で自動再接続を無効化
 - Resume 時は READY で受け取った `resume_gateway_url` を使う
 - 初回 Heartbeat は `heartbeat_interval` の範囲でランダムにずらす
