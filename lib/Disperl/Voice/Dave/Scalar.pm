@@ -186,29 +186,37 @@ sub sc_cmp {
     return 0;
 }
 
-# n-2 を 4bit ごとの桁（上位から）に分解。定数なので一度だけ計算する。
-my @N_MINUS_2_DIGITS = do {
-    my $hex = sc_n_hex();
+# n-2 の下位 128bit のみ 4bit 窓で処理する。
+my @N_MINUS_2_TAIL = do {
+    my $hex = substr(sc_n_hex(), -32);
     my $v = hex(substr($hex, -2)) - 2;    # 下位 1 バイトは 0x51 なので借りは出ない
     $hex = substr($hex, 0, -2) . sprintf('%02x', $v);
     map { hex } split //, $hex;
 };
 
-# モンゴメリ形式のまま 4bit 窓でべき乗する（乗算は約 340 回、各 1 回の mont_mul_n）。
+# 上位 128bit = ffffffff 00000000 ffffffff ffffffff。
+# a^(2^32-1) を 3 回使い回す。二乗・乗算の順序は入力によらず固定。
 sub sc_inv {
     my ($a) = @_;
     my $base = to_mont_n(sc_reduce($a));
     my @tbl = (undef, $base);
-    $tbl[$_] = mont_mul_n($tbl[$_ - 1], $base) for 2 .. 15;
-
-    my $r;
-    for my $d (@N_MINUS_2_DIGITS) {
-        if (defined $r) {
-            $r = $SQR_N->($r) for 1 .. 4;
-            $r = mont_mul_n($r, $tbl[$d]) if $d;
-        } elsif ($d) {
-            $r = $tbl[$d];
-        }
+    for my $i (2 .. 15) {
+        $tbl[$i] = $i & 1 ? $MUL_N->($tbl[$i - 1], $base) : $SQR_N->($tbl[$i >> 1]);
+    }
+    my $r = $tbl[15];
+    for my $bits (4, 8, 16) {
+        my $prev = $r;
+        $r = $SQR_N->($r) for 1 .. $bits;
+        $r = $MUL_N->($r, $prev);
+    }
+    my $x32 = $r;
+    for my $bits (64, 32) {
+        $r = $SQR_N->($r) for 1 .. $bits;
+        $r = $MUL_N->($r, $x32);
+    }
+    for my $d (@N_MINUS_2_TAIL) {
+        $r = $SQR_N->($r) for 1 .. 4;
+        $r = $MUL_N->($r, $tbl[$d]) if $d;
     }
     return from_mont_n($r);
 }
